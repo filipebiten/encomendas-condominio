@@ -83,7 +83,7 @@ function ddmm(iso) { return iso.slice(8, 10) + '/' + iso.slice(5, 7); }
 function periodoSemana(hoje) { return { de: isoMais(hoje, -7), ate: isoMais(hoje, -1) }; } // segunda 7h: segunda a domingo anteriores
 function periodoMes(hoje) { var ate = isoMais(hoje.slice(0, 8) + '01', -1); return { de: ate.slice(0, 8) + '01', ate: ate }; } // dia 1º: mês anterior inteiro
 function paraCsv(linhas) {
-  return '\uFEFF' + linhas.map(function (l) { return l.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(','); }).join('\r\n');
+  return '\uFEFF' + linhas.map(function (l) { return l.map(function (c) { var t = String(c); if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; return '"' + t.replace(/"/g, '""') + '"'; }).join(','); }).join('\r\n');
 }
 function corpoBackup(de, ate, ent, sai, ab) {
   return 'Olá!\n\nEste é o backup automático das encomendas do condomínio, de ' + ddmm(de) + ' a ' + ddmm(ate) + '.\n\n' +
