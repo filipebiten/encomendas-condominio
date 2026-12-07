@@ -1,0 +1,23 @@
+const assert = require('assert');
+const P = require('../apps-script/Parse.js');
+const t = `REMETENTE
+Loja X Ltda
+DESTINATÁRIO
+MARIA DE SOUZA
+Rua das Flores, 100 - Bloco 2 Apto 304
+79002-123 Campo Grande MS
+AB 123 456 789 BR`;
+const r = P.parseEtiqueta(t);
+assert.deepStrictEqual(r, { codigo: 'AB123456789BR', nome: 'Maria De Souza', bloco: '2', apto: '304', cep: '79002-123' });
+assert.strictEqual(P.parseEtiqueta('Bl B ap 12').bloco, 'B');
+assert.strictEqual(P.parseEtiqueta('AP304').apto, '304');
+assert.strictEqual(P.parseEtiqueta('').codigo, '');
+assert(P.cepIgual('79002123', '79002-123'));
+assert.strictEqual(P.nomeArquivo(r, '2026-12-07', '10:17', 'jpg'), 'B02-AP304_Maria-Souza_AB123456789BR_2026-12-07_10h17.jpg');
+const h = P.cabecalhoDia(2026, 12, 7);
+assert.strictEqual(h, 'ENCOMENDAS — segunda, 07/12/2026');
+let log = P.adicionarLinhaLog('', 'entrada', 'E1', h);
+log = P.adicionarLinhaLog(log, 'saida', 'S1', h);
+log = P.adicionarLinhaLog(log, 'entrada', 'E2', h);
+assert.strictEqual(log, `${h}\nENTRADAS\nE1\nE2\n\nSAÍDAS\nS1\n`);
+console.log('ok');

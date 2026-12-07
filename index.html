@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1B2430">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Encomendas</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="topo" hidden>
+  <button id="voltar" class="link" aria-label="Voltar">‹ Voltar</button>
+  <span id="turno"></span>
+  <button id="trocar" class="link">Trocar</button>
+</header>
+<main>
+  <section id="pin" hidden>
+    <h1>Encomendas</h1>
+    <label id="apiBox" hidden>Endereço do sistema<input id="api" inputmode="url" autocomplete="off"></label>
+    <label>PIN<input id="pinIn" type="password" inputmode="numeric" autocomplete="off"></label>
+    <button class="grande" id="pinOk">Entrar</button>
+  </section>
+
+  <section id="quem" hidden>
+    <h1>Quem está recebendo?</h1>
+    <div id="quemLista" class="pilha"></div>
+  </section>
+
+  <section id="inicio" hidden>
+    <button class="grande entrada" id="bEntrada">Entrada<small>chegou encomenda</small></button>
+    <button class="grande saida" id="bSaida">Saída<small>morador retirou</small></button>
+    <button class="link" id="bConsulta">Ver pasta e log de hoje</button>
+  </section>
+
+  <section id="conferir" hidden>
+    <h1>Confira os dados</h1>
+    <img id="foto" alt="Foto da etiqueta">
+    <p id="aviso" class="erro" hidden></p>
+    <label>Bloco<input id="fBloco" autocomplete="off"></label>
+    <label>Apto<input id="fApto" autocomplete="off"></label>
+    <label>Destinatário<input id="fNome" autocomplete="off"></label>
+    <label>Código de rastreio<input id="fCodigo" autocapitalize="characters" autocomplete="off"></label>
+    <label>CEP<input id="fCep" inputmode="numeric" autocomplete="off"></label>
+    <p id="meta" class="mudo"></p>
+    <button class="grande entrada" id="salvarE">Salvar entrada</button>
+  </section>
+
+  <section id="feito" hidden>
+    <h1>Entrada salva ✓</h1>
+    <p id="feitoInfo" class="mudo"></p>
+    <button class="grande" id="zap">Compartilhar no WhatsApp</button>
+    <button class="grande entrada" id="proxima">Próxima</button>
+  </section>
+
+  <section id="lista" hidden>
+    <h1>Quem está retirando?</h1>
+    <input id="busca" type="search" placeholder="Buscar bloco, apto, nome ou código" autocomplete="off">
+    <div id="pend" class="pilha"></div>
+    <button class="grande saida" id="irAssinar" disabled>Continuar</button>
+  </section>
+
+  <section id="assinar" hidden>
+    <h1>Retirada</h1>
+    <p id="resumoSaida" class="mudo"></p>
+    <label>Nome de quem retirou<input id="retirou" autocomplete="off"></label>
+    <div class="assHead"><span>Assinatura</span><button class="link" id="limpar">Limpar</button></div>
+    <canvas id="ass"></canvas>
+    <button class="grande saida" id="salvarS">Salvar saída</button>
+  </section>
+
+  <section id="consulta" hidden>
+    <h1>Hoje</h1>
+    <p id="consultaInfo" class="mudo"></p>
+    <a class="grande" id="lPasta" target="_blank" rel="noopener" hidden>Abrir pasta do dia</a>
+    <a class="grande" id="lLog" target="_blank" rel="noopener" hidden>Abrir log.txt</a>
+  </section>
+</main>
+<div id="msg" role="status" hidden></div>
+<input id="cam" type="file" accept="image/*" capture="environment" hidden>
+<script src="app.js"></script>
+</body>
+</html>

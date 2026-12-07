@@ -1,0 +1,142 @@
+// Backend das encomendas. Todo request exige PIN (Script Properties: PIN).
+var NOME_PLANILHA = 'Encomendas (TESTE)';
+var COLS = ['ID', 'Entrada', 'Bloco', 'Apto', 'Destinatário', 'Código', 'CEP', 'Recebido por',
+  'Foto (id)', 'Foto (nome)', 'Status', 'Saída', 'Retirou', 'Entregue por', 'Assinatura (id)'];
+var C = {}; COLS.forEach(function (n, i) { C[n] = i; });
+var PROPS = PropertiesService.getScriptProperties();
+
+function doPost(e) {
+  var lock = LockService.getScriptLock();
+  try {
+    var req = JSON.parse(e.postData.contents);
+    var erroPin = checarPin(req.pin);
+    if (erroPin) return resp({ ok: false, erro: erroPin });
+    lock.waitLock(30000);
+    var acoes = { config: config, ocr: ocr, salvarEntrada: salvarEntrada, pendentes: pendentes, saida: saida, consulta: consulta };
+    if (!acoes[req.acao]) return resp({ ok: false, erro: 'Ação desconhecida' });
+    return resp(Object.assign({ ok: true }, acoes[req.acao](req)));
+  } catch (err) {
+    return resp({ ok: false, erro: String(err.message || err) });
+  } finally { try { lock.releaseLock(); } catch (x) {} }
+}
+function doGet() { return resp({ ok: true, app: 'encomendas' }); }
+function resp(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+
+function checarPin(pin) {
+  var cache = CacheService.getScriptCache();
+  var falhas = Number(cache.get('falhas') || 0);
+  if (falhas >= 10) return 'Muitas tentativas. Aguarde 10 minutos.';
+  var certo = PROPS.getProperty('PIN');
+  if (!certo) return 'PIN não configurado no servidor.';
+  if (String(pin || '') !== certo) { cache.put('falhas', String(falhas + 1), 600); return 'PIN incorreto.'; }
+  cache.remove('falhas');
+  return null;
+}
+
+// ---------- tempo ----------
+function agora() {
+  var d = new Date(), tz = Session.getScriptTimeZone(), f = function (p) { return Utilities.formatDate(d, tz, p); };
+  return { iso: f('yyyy-MM-dd'), hhmm: f('HH:mm'), y: +f('yyyy'), m: +f('M'), d: +f('d'), dm: f('dd/MM') };
+}
+function dmDeIso(s) { // 'yyyy-MM-dd HH:mm' -> 'dd/MM HH:mm'
+  var m = /^\d{4}-(\d\d)-(\d\d) (\d\d:\d\d)$/.exec(s); return m ? m[2] + '/' + m[1] + ' ' + m[3] : s;
+}
+
+// ---------- planilha e pastas (criadas no primeiro uso) ----------
+function planilha() {
+  var id = PROPS.getProperty('SS_ID'), ss;
+  if (id) return SpreadsheetApp.openById(id);
+  ss = SpreadsheetApp.create(NOME_PLANILHA);
+  var reg = ss.getSheets()[0].setName('Registros');
+  reg.getRange(1, 1, 1, COLS.length).setValues([COLS]).setFontWeight('bold');
+  reg.setFrozenRows(1);
+  reg.getRange('B:B').setNumberFormat('@'); reg.getRange('L:L').setNumberFormat('@');
+  var cfg = ss.insertSheet('Config');
+  cfg.getRange('A1:B1').setValues([['CEP do condomínio', '']]);
+  cfg.getRange('A3').setValue('Quem recebe');
+  cfg.getRange('A4').setValue('Nome 1 (edite na aba Config)');
+  cfg.getRange('A1,A3').setFontWeight('bold');
+  PROPS.setProperty('SS_ID', ss.getId());
+  return ss;
+}
+function pastaRaiz() {
+  var id = PROPS.getProperty('ROOT_ID');
+  if (id) return DriveApp.getFolderById(id);
+  var f = DriveApp.createFolder('Encomendas (TESTE)'); PROPS.setProperty('ROOT_ID', f.getId()); return f;
+}
+function sub(pai, nome, criar) {
+  var it = pai.getFoldersByName(nome);
+  return it.hasNext() ? it.next() : (criar ? pai.createFolder(nome) : null);
+}
+function pastaDia(t, criar) { return sub(pastaRaiz(), t.iso, criar); }
+
+// ---------- ações ----------
+function config() {
+  var s = planilha().getSheetByName('Config');
+  var nomes = s.getRange(4, 1, Math.max(s.getLastRow() - 3, 1), 1).getValues()
+    .map(function (r) { return String(r[0]).trim(); }).filter(Boolean);
+  return { cep: String(s.getRange('B1').getValue() || ''), nomes: nomes };
+}
+
+function ocr(req) {
+  var t = agora(), dia = pastaDia(t, true), ent = sub(dia, 'Entradas', true);
+  var blob = Utilities.newBlob(Utilities.base64Decode(req.imagem), 'image/jpeg', 'TEMP_' + Date.now() + '.jpg');
+  var foto = ent.createFile(blob), texto = '', aviso = '';
+  try {
+    var doc = Drive.Files.create({ name: 'ocr-temp', mimeType: 'application/vnd.google-apps.document' }, blob, { ocrLanguage: 'pt' });
+    try { texto = DocumentApp.openById(doc.id).getBody().getText(); } finally { DriveApp.getFileById(doc.id).setTrashed(true); }
+  } catch (err) { aviso = 'OCR falhou: ' + err.message; }
+  var campos = parseEtiqueta(texto), cfg = config();
+  return { fotoId: foto.getId(), campos: campos, aviso: aviso, cepConfere: !campos.cep || !cfg.cep || cepIgual(campos.cep, cfg.cep) };
+}
+
+function salvarEntrada(req) {
+  var t = agora(), r = req.registro, dia = pastaDia(t, true);
+  var nome = nomeArquivo(r, t.iso, t.hhmm, 'jpg');
+  DriveApp.getFileById(req.fotoId).setName(nome);
+  planilha().getSheetByName('Registros').appendRow([Utilities.getUuid().slice(0, 8), t.iso + ' ' + t.hhmm,
+    r.bloco, r.apto, r.nome, r.codigo, r.cep, req.recebidoPor, req.fotoId, nome, 'Pendente', '', '', '', '']);
+  logar(dia, t, 'entrada', t.hhmm + ' · Bloco ' + r.bloco + ', Apto ' + r.apto + ' · ' + r.nome + ' · ' + r.codigo +
+    ' · recebida por ' + req.recebidoPor);
+  return { chegou: t.dm + ' ' + t.hhmm, arquivo: nome };
+}
+
+function pendentes() {
+  var v = planilha().getSheetByName('Registros').getDataRange().getValues().slice(1);
+  return { itens: v.filter(function (r) { return r[C.Status] === 'Pendente'; }).map(function (r) {
+    return { id: r[C.ID], entrada: r[C.Entrada], bloco: r[C.Bloco], apto: r[C.Apto], nome: r[C.Destinatário], codigo: r[C.Código] };
+  }) };
+}
+
+function saida(req) {
+  var t = agora(), dia = pastaDia(t, true), pasta = sub(dia, 'Saídas', true);
+  var s = planilha().getSheetByName('Registros'), v = s.getDataRange().getValues();
+  var png = Utilities.newBlob(Utilities.base64Decode(req.assinatura), 'image/png');
+  var feitos = 0;
+  req.ids.forEach(function (id) {
+    for (var i = 1; i < v.length; i++) {
+      if (v[i][C.ID] !== id || v[i][C.Status] !== 'Pendente') continue;
+      var r = { bloco: String(v[i][C.Bloco]), apto: String(v[i][C.Apto]), nome: v[i][C.Destinatário], codigo: v[i][C.Código] };
+      var nome = nomeArquivo(r, t.iso, t.hhmm, 'png');
+      var arq = pasta.createFile(png.copyBlob().setName(nome));
+      s.getRange(i + 1, C.Status + 1, 1, 5).setValues([['Entregue', t.iso + ' ' + t.hhmm, req.retirou, req.entreguePor, arq.getId()]]);
+      logar(dia, t, 'saida', t.hhmm + ' · Bloco ' + r.bloco + ', Apto ' + r.apto + ' · ' + r.codigo + ' · chegou ' +
+        dmDeIso(v[i][C.Entrada]) + ' · retirou: ' + req.retirou + ' (assinou) · entregue por ' + req.entreguePor);
+      feitos++; break;
+    }
+  });
+  return { feitos: feitos };
+}
+
+function logar(dia, t, tipo, linha) {
+  var it = dia.getFilesByName('log.txt'), f = it.hasNext() ? it.next() : null;
+  var novo = adicionarLinhaLog(f ? f.getBlob().getDataAsString('UTF-8') : '', tipo, linha, cabecalhoDia(t.y, t.m, t.d));
+  if (f) f.setContent(novo); else dia.createFile('log.txt', novo, 'text/plain');
+}
+
+function consulta() {
+  var dia = pastaDia(agora(), false);
+  if (!dia) return { pasta: null, log: null };
+  var it = dia.getFilesByName('log.txt');
+  return { pasta: dia.getUrl(), log: it.hasNext() ? it.next().getUrl() : null };
+}
