@@ -24,4 +24,5 @@ assert.strictEqual(P.diasEntre('2026-12-07 10:17', '2026-12-10'), 3);
 assert.strictEqual(P.diasEntre('2026-11-30', '2026-12-01'), 1);
 assert.deepStrictEqual([0, 1, 3].map(P.depois), ['no mesmo dia', '1 dia depois', '3 dias depois']);
 assert.deepStrictEqual([0, 1, 7].map(P.ha), ['chegou no dia', 'há 1 dia', 'há 7 dias']);
+assert.strictEqual(P.nomeArquivo({ bloco: 'B', apto: '12', nome: 'João Pereira Lima', codigo: 'CD1' }, '2026-12-07', '14:29', 'jpg'), 'BLB-AP12_Joao-Lima_CD1_2026-12-07_14h29.jpg');
 console.log('ok');

@@ -51,7 +51,7 @@ function nomeArquivo(r, dataISO, hhmm, ext) {
   var p = semAcento(r.nome || '').split(/\s+/).filter(Boolean);
   var nome = p.length ? (p.length > 1 ? p[0] + '-' + p[p.length - 1] : p[0]) : 'SemNome';
   var limpo = function (s) { return semAcento(s).replace(/[^A-Za-z0-9-]/g, ''); };
-  return ['B' + limpo(bl) + '-AP' + limpo(r.apto || 'XX'), limpo(nome), limpo(r.codigo || 'SEMCODIGO'),
+  return [(/^[A-Za-z]/.test(bl) ? 'BL' : 'B') + limpo(bl) + '-AP' + limpo(r.apto || 'XX'), limpo(nome), limpo(r.codigo || 'SEMCODIGO'),
     dataISO + '_' + hhmm.replace(':', 'h')].join('_') + '.' + ext;
 }
 
