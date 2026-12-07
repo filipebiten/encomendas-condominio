@@ -36,8 +36,8 @@ async function api(acao, dados = {}) {
     r = await r.json();
   } catch { throw new Error('Sem conexão com o sistema. Tente de novo.'); }
   if (!r.ok) {
-    if (/PIN incorreto|PIN mudou|PIN do sistema/.test(r.erro) && !S.logando) {
-      const m = /PIN do sistema/.test(r.erro) ? r.erro : 'O PIN mudou. Digite o novo PIN.';
+    if (/PIN incorreto|PIN mudou/.test(r.erro) && !S.logando) {
+      const m = 'O PIN mudou. Digite o novo PIN.';
       delete LS.chave; delete LS.pin; S.pin = null; telaPin(m); throw new Error(m);
     }
     throw new Error(r.erro);
