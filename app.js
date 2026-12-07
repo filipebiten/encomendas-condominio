@@ -292,6 +292,10 @@ $('cSalvar').onclick = () => acao($('cSalvar'), async () => {
   await salvarCfg(); aviso('Configurações salvas');
   if (S.cfg.nomes.includes(LS.quem)) ir('inicio'); else { delete LS.quem; mostrarQuem(); }
 });
+$('bkAgora').onclick = () => acao($('bkAgora'), async () => {
+  aviso('Enviando backup…');
+  const r = await api('backupAgora'); aviso(`Backup enviado para ${r.para}`); atualizaResumo();
+});
 $('avisoBackup').onclick = abrirConfig;
 $('bDiag').onclick = () => { desenharDiag(); S.volta = 'config'; ir('diag'); };
 
