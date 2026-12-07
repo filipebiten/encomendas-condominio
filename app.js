@@ -157,7 +157,7 @@ $('bSaida').onclick = () => acao($('bSaida'), async () => {
 function desenharLista() {
   const q = $('busca').value.toLowerCase().trim(), box = $('pend'); box.innerHTML = '';
   const itens = S.pend.filter(p => !q || `bloco ${p.bloco} apto ${p.apto} ${p.bloco}/${p.apto} ${p.nome} ${p.codigo}`.toLowerCase().includes(q));
-  if (!itens.length) box.innerHTML = '<p class="mudo">Nenhuma encomenda pendente.</p>';
+  if (!itens.length) box.innerHTML = '<p class="mudo">Nenhuma encomenda aguardando retirada. Quando chegar uma, toque em Entrada na tela inicial.</p>';
   itens.forEach(p => {
     const b = document.createElement('button'); b.className = 'opt' + (S.sel.has(p.id) ? ' sel' : '');
     b.innerHTML = '<b></b><span></span>'; b.firstChild.textContent = `Bloco ${p.bloco} · Apto ${p.apto} — ${p.nome || 'sem nome'}`;

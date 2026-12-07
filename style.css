@@ -2,7 +2,7 @@
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--papel);color:var(--tinta);font:18px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 header{display:flex;justify-content:space-between;align-items:center;padding:10px 16px;background:var(--tinta);color:#fff;position:sticky;top:0;z-index:2}
-header .link{color:#fff;padding:10px 4px}
+header .link{color:#fff;padding:12px 4px;min-height:44px}
 #turno{font-weight:600;font-size:15px}
 main{max-width:520px;margin:0 auto;padding:20px 16px calc(32px + env(safe-area-inset-bottom))}
 section{display:flex;flex-direction:column;gap:14px}
@@ -32,7 +32,7 @@ canvas#ass{width:100%;height:200px;background:#fff;border:2px dashed var(--mudo)
 #msg.erro{background:var(--verm)}
 @media (prefers-reduced-motion:no-preference){.opt{transition:border-color .12s,background .12s}}
 
-.trocar{background:none;border:2px solid #fff;color:#fff;border-radius:10px;font:inherit;font-size:15px;font-weight:600;padding:8px 14px;cursor:pointer}
+.trocar{background:none;border:2px solid #fff;color:#fff;border-radius:10px;font:inherit;font-size:15px;font-weight:600;padding:10px 14px;min-height:44px;cursor:pointer}
 h2{font-size:18px;margin:10px 0 0}
 .datas{display:grid;grid-template-columns:64px 1fr 64px;gap:8px}
 .datas .opt{text-align:center;font-size:26px;padding:8px}

@@ -60,7 +60,7 @@
 
   <section id="lista" hidden>
     <h1>Quem está retirando?</h1>
-    <input id="busca" type="search" placeholder="Buscar bloco, apto, nome ou código" autocomplete="off">
+    <input id="busca" type="search" aria-label="Buscar encomenda" placeholder="Buscar bloco, apto, nome ou código" autocomplete="off">
     <div id="pend" class="pilha"></div>
     <button class="grande saida" id="irAssinar" disabled>Continuar</button>
   </section>
@@ -70,7 +70,7 @@
     <p id="resumoSaida" class="mudo"></p>
     <label>Nome de quem retirou<input id="retirou" autocomplete="off"></label>
     <div class="assHead"><span>Assinatura</span><button class="link" id="limpar">Limpar</button></div>
-    <canvas id="ass"></canvas>
+    <canvas id="ass" role="img" aria-label="Campo de assinatura: desenhe com o dedo"></canvas>
     <button class="grande saida" id="salvarS">Salvar saída</button>
   </section>
 
@@ -99,7 +99,7 @@
     <button class="opt" id="bkAgora">Enviar backup agora</button>
     <h2>Quem recebe</h2>
     <div id="cNomes" class="pilha"></div>
-    <div class="add"><input id="cNovo" placeholder="Novo nome" autocomplete="off"><button class="opt" id="cAdd">Adicionar</button></div>
+    <div class="add"><input id="cNovo" aria-label="Novo nome" placeholder="Novo nome" autocomplete="off"><button class="opt" id="cAdd">Adicionar</button></div>
     <button class="grande" id="cSalvar">Salvar</button>
   </section>
 </main>
