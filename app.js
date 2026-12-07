@@ -20,11 +20,11 @@ function aviso(t, erro) {
   const m = $('msg'); m.textContent = t; m.className = erro ? 'erro' : ''; m.hidden = false;
   clearTimeout(aviso.t); aviso.t = setTimeout(() => m.hidden = true, erro ? 6000 : 2500);
 }
-function ir(tela, voltavel = true) {
+function ir(tela) {
   TELAS.forEach(t => $(t).hidden = t !== tela);
   const logado = tela !== 'pin';
   $('topo').hidden = !logado;
-  $('voltar').hidden = !voltavel || tela === 'quem' || tela === 'inicio';
+  $('voltar').hidden = tela === 'inicio' || (tela === 'quem' && !(S.cfg && S.cfg.nomes.includes(LS.quem)));
   $('turno').textContent = LS.quem ? 'Recebendo: ' + LS.quem : '';
   scrollTo(0, 0);
 }
@@ -154,7 +154,7 @@ $('salvarE').onclick = () => {
   S.rodada++; // ignora OCR que ainda esteja chegando
   guardaDiag(reg);
   const j = { uid: crypto.randomUUID().replace(/-/g, '').slice(0, 8), reg, quem: LS.quem, fotoP: S.fotoP, estado: 'enviando' };
-  S.job = j; fila.push(j); pintaFeito(j); ir('feito', false); drenar();
+  S.job = j; fila.push(j); pintaFeito(j); ir('feito'); drenar();
 };
 $('zap').onclick = async () => {
   const u = S.job, [dm, hm] = u.chegou.split(' ');
