@@ -46,6 +46,10 @@ function parseEtiqueta(texto) {
 function cepIgual(a, b) { return String(a || '').replace(/\D/g, '') === String(b || '').replace(/\D/g, ''); }
 
 // B02-AP304_Nome-Sobrenome_CODIGO_2026-12-07_10h17.jpg
+// texto vindo do app: uma linha só (não forja linhas no log), tamanho limitado, e nunca vira fórmula na planilha
+function limpa(v, max) { return String(v == null ? '' : v).replace(/[\r\n\t]+/g, ' ').trim().slice(0, max || 120); }
+function semFormula(v) { var s = String(v); return /^[=+\-@]/.test(s) ? "'" + s : s; }
+
 function nomeArquivo(r, dataISO, hhmm, ext) {
   var bl = /^\d$/.test(r.bloco) ? '0' + r.bloco : r.bloco || 'XX';
   var p = semAcento(r.nome || '').split(/\s+/).filter(Boolean);
@@ -90,4 +94,4 @@ function corpoBackup(de, ate, ent, sai, ab) {
     '• Entradas no período: ' + ent + '\n• Saídas no período: ' + sai + '\n• Aguardando retirada agora: ' + ab + '\n\n' +
     'Em anexo: o log do período (texto) e a planilha completa (CSV, abre no Excel ou no Google Planilhas).';
 }
-if (typeof module !== 'undefined') module.exports = { parseEtiqueta, cepIgual, nomeArquivo, cabecalhoDia, adicionarLinhaLog, diasEntre, depois, ha, isoMais, ddmm, periodoSemana, periodoMes, paraCsv, corpoBackup };
+if (typeof module !== 'undefined') module.exports = { limpa: limpa, semFormula: semFormula, parseEtiqueta, cepIgual, nomeArquivo, cabecalhoDia, adicionarLinhaLog, diasEntre, depois, ha, isoMais, ddmm, periodoSemana, periodoMes, paraCsv, corpoBackup };

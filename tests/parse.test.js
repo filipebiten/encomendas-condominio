@@ -33,3 +33,9 @@ assert.strictEqual(P.paraCsv([['a', 'b"c'], ['1', '2']]), '\uFEFF"a","b""c"\r\n"
 assert.strictEqual(P.paraCsv([['=1+1', '+x', '-y', '@z', 'ok']]), '\uFEFF"\'=1+1","\'+x","\'-y","\'@z","ok"');
 assert(P.corpoBackup('2026-11-30', '2026-12-06', 3, 2, 5).includes('Entradas no período: 3'));
 console.log('ok');
+
+assert.strictEqual(P.limpa('  a\n\tb  ', 3), 'a b');
+assert.strictEqual(P.limpa(null), '');
+assert.strictEqual(P.semFormula('=HYPERLINK("x")'), "'=HYPERLINK(\"x\")");
+assert.strictEqual(P.semFormula('Bloco 2'), 'Bloco 2');
+console.log('ok seguranca');

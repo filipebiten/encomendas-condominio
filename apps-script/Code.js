@@ -81,9 +81,11 @@ function config() {
   return { cep: String(s.getRange('B1').getValue() || ''), emailBackup: String(s.getRange('B2').getValue() || ''), nomes: nomes };
 }
 
+function imagemOk(b64, max) { if (typeof b64 !== 'string' || !b64 || b64.length > max) throw new Error('Imagem inválida ou grande demais.'); return b64; }
+
 function ocr(req) {
   var T = {}, m = Date.now(), lap = function (k) { var n = Date.now(); T[k] = n - m; m = n; };
-  var blob = Utilities.newBlob(Utilities.base64Decode(req.imagem), 'image/jpeg', 'ocr.jpg'); lap('decodifica');
+  var blob = Utilities.newBlob(Utilities.base64Decode(imagemOk(req.imagem, 8e6)), 'image/jpeg', 'ocr.jpg'); lap('decodifica');
   var texto = '', aviso = '';
   try {
     var doc = Drive.Files.create({ name: 'ocr-temp', mimeType: 'application/vnd.google-apps.document' }, blob, { ocrLanguage: 'pt' }); lap('ocrDrive');
@@ -94,7 +96,10 @@ function ocr(req) {
 
 // Grava foto oficial + linha + log. 'uid' vem do app: reenvio da mesma entrada não duplica.
 function salvarEntrada(req) {
-  var t = agora(), r = req.registro, s = planilha().getSheetByName('Registros');
+  var t = agora(), x = req.registro || {}, s = planilha().getSheetByName('Registros');
+  var r = { bloco: limpa(x.bloco, 10), apto: limpa(x.apto, 10), nome: limpa(x.nome, 80), codigo: limpa(x.codigo, 40), cep: limpa(x.cep, 12) };
+  var recebidoPor = limpa(req.recebidoPor, 60);
+  if (!r.bloco || !r.apto) throw new Error('Preencha bloco e apto.');
   var uid = /^[a-f0-9]{8}$/.test(req.uid || '') ? req.uid : Utilities.getUuid().slice(0, 8);
   var ids = s.getLastRow() > 1 ? s.getRange(2, 1, s.getLastRow() - 1, 1).getValues() : [];
   for (var i = 0; i < ids.length; i++) {
@@ -103,10 +108,10 @@ function salvarEntrada(req) {
     return { chegou: dmDeIso(txt(row[C.Entrada])), arquivo: row[C['Foto (nome)']] };
   }
   var dia = pastaDia(t, true), nome = nomeArquivo(r, t.iso, t.hhmm, 'jpg');
-  var foto = sub(dia, 'Entradas', true).createFile(Utilities.newBlob(Utilities.base64Decode(req.imagem), 'image/jpeg', nome));
-  s.appendRow([uid, t.iso + ' ' + t.hhmm, r.bloco, r.apto, r.nome, r.codigo, r.cep, req.recebidoPor, foto.getId(), nome, 'Pendente', '', '', '', '']);
+  var foto = sub(dia, 'Entradas', true).createFile(Utilities.newBlob(Utilities.base64Decode(imagemOk(req.imagem, 15e6)), 'image/jpeg', nome));
+  s.appendRow([uid, t.iso + ' ' + t.hhmm, r.bloco, r.apto, r.nome, r.codigo, r.cep, recebidoPor, foto.getId(), nome, 'Pendente', '', '', '', ''].map(semFormula));
   logar(dia, t, 'entrada', t.hhmm + ' · Bloco ' + r.bloco + ', Apto ' + r.apto + ' · ' + r.nome + ' · ' + r.codigo +
-    ' · recebida por ' + req.recebidoPor);
+    ' · recebida por ' + recebidoPor);
   return { chegou: t.dm + ' ' + t.hhmm, arquivo: nome };
 }
 
@@ -120,7 +125,10 @@ function pendentes() {
 function saida(req) {
   var t = agora(), dia = pastaDia(t, true), pasta = sub(dia, 'Saídas', true);
   var s = planilha().getSheetByName('Registros'), v = s.getDataRange().getValues();
-  var png = Utilities.newBlob(Utilities.base64Decode(req.assinatura), 'image/png');
+  if (!Array.isArray(req.ids) || !req.ids.length || req.ids.length > 50) throw new Error('Seleção inválida.');
+  var retirou = limpa(req.retirou, 80), entreguePor = limpa(req.entreguePor, 60);
+  if (!retirou) throw new Error('Informe quem retirou.');
+  var png = Utilities.newBlob(Utilities.base64Decode(imagemOk(req.assinatura, 3e6)), 'image/png');
   var feitos = 0;
   req.ids.forEach(function (id) {
     for (var i = 1; i < v.length; i++) {
@@ -128,9 +136,9 @@ function saida(req) {
       var r = { bloco: String(v[i][C.Bloco]), apto: String(v[i][C.Apto]), nome: v[i][C.Destinatário], codigo: v[i][C.Código] };
       var nome = nomeArquivo(r, t.iso, t.hhmm, 'png');
       var arq = pasta.createFile(png.copyBlob().setName(nome));
-      s.getRange(i + 1, C.Status + 1, 1, 5).setValues([['Entregue', t.iso + ' ' + t.hhmm, req.retirou, req.entreguePor, arq.getId()]]);
+      s.getRange(i + 1, C.Status + 1, 1, 5).setValues([['Entregue', t.iso + ' ' + t.hhmm, semFormula(retirou), semFormula(entreguePor), arq.getId()]]);
       logar(dia, t, 'saida', t.hhmm + ' · Bloco ' + r.bloco + ', Apto ' + r.apto + ' · ' + r.codigo + ' · chegou ' +
-        dmDeIso(txt(v[i][C.Entrada])) + ' · retirada ' + depois(diasEntre(txt(v[i][C.Entrada]), t.iso)) + ' · retirou: ' + req.retirou + ' (assinou) · entregue por ' + req.entreguePor);
+        dmDeIso(txt(v[i][C.Entrada])) + ' · retirada ' + depois(diasEntre(txt(v[i][C.Entrada]), t.iso)) + ' · retirou: ' + retirou + ' (assinou) · entregue por ' + entreguePor);
       feitos++; break;
     }
   });
@@ -186,7 +194,7 @@ function dia(req) {
 }
 
 function salvarConfig(req) {
-  var nomes = (req.nomes || []).map(function (n) { return String(n).trim().slice(0, 60); }).filter(function (n, i, a) { return n && a.map(function (x) { return x.toLowerCase(); }).indexOf(n.toLowerCase()) === i; }).slice(0, 30);
+  var nomes = (Array.isArray(req.nomes) ? req.nomes : []).map(function (n) { return limpa(n, 60).replace(/^[=+\-@]+/, ''); }).filter(function (n, i, a) { return n && a.map(function (x) { return x.toLowerCase(); }).indexOf(n.toLowerCase()) === i; }).slice(0, 30);
   if (!nomes.length) throw new Error('Informe ao menos um nome.');
   var s = planilha().getSheetByName('Config');
   s.getRange('A4:A200').setNumberFormat('@').clearContent();
