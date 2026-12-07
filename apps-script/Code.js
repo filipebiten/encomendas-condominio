@@ -6,7 +6,7 @@ var C = {}; COLS.forEach(function (n, i) { C[n] = i; });
 var PROPS = PropertiesService.getScriptProperties();
 
 function doPost(e) {
-  var lock = LockService.getScriptLock();
+  var lock = LockService.getScriptLock(), t0 = Date.now();
   try {
     var req = JSON.parse(e.postData.contents);
     lock.waitLock(30000); // lock antes do PIN: contador de falhas atômico
@@ -14,7 +14,7 @@ function doPost(e) {
     if (erroPin) return resp({ ok: false, erro: erroPin });
     var acoes = { config: config, ocr: ocr, salvarEntrada: salvarEntrada, pendentes: pendentes, saida: saida, consulta: consulta, dia: dia, salvarConfig: salvarConfig };
     if (!acoes[req.acao]) return resp({ ok: false, erro: 'Ação desconhecida' });
-    return resp(Object.assign({ ok: true }, acoes[req.acao](req)));
+    var r = Object.assign({ ok: true }, acoes[req.acao](req)); r.servidorMs = Date.now() - t0; return resp(r);
   } catch (err) {
     return resp({ ok: false, erro: String(err.message || err) });
   } finally { try { lock.releaseLock(); } catch (x) {} }
@@ -82,15 +82,17 @@ function config() {
 }
 
 function ocr(req) {
-  var t = agora(), dia = pastaDia(t, true), ent = sub(dia, 'Entradas', true);
-  var blob = Utilities.newBlob(Utilities.base64Decode(req.imagem), 'image/jpeg', 'TEMP_' + Date.now() + '.jpg');
-  var foto = ent.createFile(blob), texto = '', aviso = '';
+  var T = {}, m = Date.now(), lap = function (k) { var n = Date.now(); T[k] = n - m; m = n; };
+  var t = agora(), dia = pastaDia(t, true), ent = sub(dia, 'Entradas', true); lap('pastas');
+  var blob = Utilities.newBlob(Utilities.base64Decode(req.imagem), 'image/jpeg', 'TEMP_' + Date.now() + '.jpg'); lap('decodifica');
+  var foto = ent.createFile(blob), texto = '', aviso = ''; lap('salvaJpg');
   try {
-    var doc = Drive.Files.create({ name: 'ocr-temp', mimeType: 'application/vnd.google-apps.document' }, blob, { ocrLanguage: 'pt' });
-    try { texto = DocumentApp.openById(doc.id).getBody().getText(); } finally { DriveApp.getFileById(doc.id).setTrashed(true); }
+    var doc = Drive.Files.create({ name: 'ocr-temp', mimeType: 'application/vnd.google-apps.document' }, blob, { ocrLanguage: 'pt' }); lap('ocrDrive');
+    try { texto = DocumentApp.openById(doc.id).getBody().getText(); lap('leDoc'); } finally { DriveApp.getFileById(doc.id).setTrashed(true); lap('lixeira'); }
   } catch (err) { aviso = 'OCR falhou: ' + err.message; }
-  var campos = parseEtiqueta(texto), cfg = config();
-  return { fotoId: foto.getId(), campos: campos, aviso: aviso, cepConfere: !campos.cep || !cfg.cep || cepIgual(campos.cep, cfg.cep) };
+  var campos = parseEtiqueta(texto); lap('extrai');
+  var cfg = config(); lap('config');
+  return { fotoId: foto.getId(), campos: campos, aviso: aviso, cepConfere: !campos.cep || !cfg.cep || cepIgual(campos.cep, cfg.cep), tempos: T };
 }
 
 function salvarEntrada(req) {

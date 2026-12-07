@@ -65,9 +65,12 @@ $('cam').onchange = async e => {
   const arq = e.target.files[0]; e.target.value = ''; if (!arq) return;
   aviso('Lendo etiqueta…');
   try {
-    const { blob, canvas } = await comprimir(arq);
+    const t0 = performance.now();
+    const { blob, canvas } = await comprimir(arq); const t1 = performance.now();
     S.foto = blob;
-    const r = await api('ocr', { imagem: await b64(blob) });
+    const img = await b64(blob); const t2 = performance.now();
+    const r = await api('ocr', { imagem: img }); const t3 = performance.now();
+    (window.__tempos = window.__tempos || []).push({ kb: Math.round(blob.size / 1024), comprime: Math.round(t1 - t0), base64: Math.round(t2 - t1), rede_total: Math.round(t3 - t2), ...r.tempos, servidorMs: r.servidorMs });
     S.fotoId = r.fotoId;
     if (!r.campos.codigo) r.campos.codigo = await codigoDeBarras(canvas);
     $('foto').src = URL.createObjectURL(blob);
