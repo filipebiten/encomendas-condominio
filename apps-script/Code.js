@@ -35,7 +35,6 @@ function autenticar(req) {
     var rec = PROPS.getProperty('DEV_' + sha(req.chave).slice(0, 32));
     return rec && JSON.parse(rec).p === sha(certo).slice(0, 16) ? null : 'O PIN mudou. Digite o novo PIN.';
   }
-  if (certo.length < 8) return 'O PIN do sistema é curto. Troque por um de 8 ou mais caracteres nas propriedades do script.';
   return checarPin(req.pin);
 }
 function registrar(req) {
