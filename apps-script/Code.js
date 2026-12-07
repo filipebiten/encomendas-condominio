@@ -38,6 +38,9 @@ function agora() {
   var d = new Date(), tz = Session.getScriptTimeZone(), f = function (p) { return Utilities.formatDate(d, tz, p); };
   return { iso: f('yyyy-MM-dd'), hhmm: f('HH:mm'), y: +f('yyyy'), m: +f('M'), d: +f('d'), dm: f('dd/MM') };
 }
+function txt(v) { // a planilha pode devolver Date no lugar do texto gravado
+  return v instanceof Date ? Utilities.formatDate(v, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm') : String(v);
+}
 function dmDeIso(s) { // 'yyyy-MM-dd HH:mm' -> 'dd/MM HH:mm'
   var m = /^\d{4}-(\d\d)-(\d\d) (\d\d:\d\d)$/.exec(s); return m ? m[2] + '/' + m[1] + ' ' + m[3] : s;
 }
@@ -106,7 +109,7 @@ function salvarEntrada(req) {
 function pendentes() {
   var v = planilha().getSheetByName('Registros').getDataRange().getValues().slice(1);
   return { itens: v.filter(function (r) { return r[C.Status] === 'Pendente'; }).map(function (r) {
-    return { id: r[C.ID], entrada: r[C.Entrada], bloco: r[C.Bloco], apto: r[C.Apto], nome: r[C.Destinatário], codigo: r[C.Código] };
+    return { id: r[C.ID], entrada: dmDeIso(txt(r[C.Entrada])), bloco: r[C.Bloco], apto: r[C.Apto], nome: r[C.Destinatário], codigo: r[C.Código] };
   }) };
 }
 
@@ -123,7 +126,7 @@ function saida(req) {
       var arq = pasta.createFile(png.copyBlob().setName(nome));
       s.getRange(i + 1, C.Status + 1, 1, 5).setValues([['Entregue', t.iso + ' ' + t.hhmm, req.retirou, req.entreguePor, arq.getId()]]);
       logar(dia, t, 'saida', t.hhmm + ' · Bloco ' + r.bloco + ', Apto ' + r.apto + ' · ' + r.codigo + ' · chegou ' +
-        dmDeIso(v[i][C.Entrada]) + ' · retirou: ' + req.retirou + ' (assinou) · entregue por ' + req.entreguePor);
+        dmDeIso(txt(v[i][C.Entrada])) + ' · retirou: ' + req.retirou + ' (assinou) · entregue por ' + req.entreguePor);
       feitos++; break;
     }
   });
