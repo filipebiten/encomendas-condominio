@@ -1,7 +1,7 @@
 // Backend das encomendas. Todo request exige PIN (Script Properties: PIN).
 var NOME_PLANILHA = 'Encomendas (TESTE)';
 var COLS = ['ID', 'Entrada', 'Bloco', 'Apto', 'Destinatário', 'Código', 'CEP', 'Recebido por',
-  'Foto (id)', 'Foto (nome)', 'Status', 'Saída', 'Retirou', 'Entregue por', 'Assinatura (id)'];
+  'Foto (id)', 'Foto (nome)', 'Status', 'Saída', 'Retirou', 'Entregue por', 'Assinatura (id)', 'Lembrado em'];
 var C = {}; COLS.forEach(function (n, i) { C[n] = i; });
 var PROPS = PropertiesService.getScriptProperties();
 
@@ -12,7 +12,7 @@ function doPost(e) {
     lock.waitLock(30000); // lock antes do PIN: contador de falhas atômico
     var erroPin = autenticar(req);
     if (erroPin) return resp({ ok: false, erro: erroPin });
-    var acoes = { registrar: registrar, config: config, ocr: ocr, salvarEntrada: salvarEntrada, pendentes: pendentes, saida: saida, consulta: consulta, dia: dia, salvarConfig: salvarConfig, ping: function () { return {}; }, resumo: resumo, backupAgora: backupAgora };
+    var acoes = { registrar: registrar, config: config, ocr: ocr, salvarEntrada: salvarEntrada, pendentes: pendentes, saida: saida, consulta: consulta, dia: dia, salvarConfig: salvarConfig, ping: function () { return {}; }, resumo: resumo, backupAgora: backupAgora, foto: foto, lembrar: lembrar };
     if (!acoes[req.acao]) return resp({ ok: false, erro: 'Ação desconhecida' });
     var r = Object.assign({ ok: true }, acoes[req.acao](req)); r.servidorMs = Date.now() - t0; return resp(r);
   } catch (err) {
@@ -54,10 +54,10 @@ function registrar(req) {
 function checarPin(pin) {
   var cache = CacheService.getScriptCache();
   var falhas = Number(cache.get('falhas') || 0);
-  if (falhas >= 10) return 'Muitas tentativas. Aguarde 10 minutos.';
+  if (falhas >= 5) return 'Muitas tentativas erradas. Aguarde 5 minutos.';
   var certo = PROPS.getProperty('PIN');
   if (!certo) return 'PIN não configurado no servidor.';
-  if (String(pin || '') !== certo) { cache.put('falhas', String(falhas + 1), 600); return 'PIN incorreto.'; }
+  if (String(pin || '') !== certo) { cache.put('falhas', String(falhas + 1), 300); return 'PIN incorreto.'; }
   cache.remove('falhas');
   return null;
 }
@@ -85,7 +85,7 @@ function planilha() {
   reg.setFrozenRows(1);
   reg.getRange(1, 1, reg.getMaxRows(), COLS.length).setNumberFormat('@'); // texto puro: nada vira fórmula
   var cfg = ss.insertSheet('Config');
-  cfg.getRange('A1:B2').setValues([['CEP do condomínio', ''], ['E-mail de backup', '']]);
+  cfg.getRange('A1:B1').setValues([['CEP do condomínio', '']]);
   cfg.getRange('A3').setValue('Quem recebe');
   cfg.getRange('A4').setValue('Nome 1 (edite na aba Config)');
   cfg.getRange('A1').setFontWeight('bold'); cfg.getRange('A3').setFontWeight('bold');
@@ -103,11 +103,13 @@ function sub(pai, nome, criar) {
 function pastaDia(t, criar) { return sub(pastaRaiz(), t.iso, criar); }
 
 // ---------- ações ----------
+function dono() { try { return String(Session.getEffectiveUser().getEmail() || ''); } catch (e) { return ''; } }
 function config() {
   var s = planilha().getSheetByName('Config');
+  if (s.getRange('A2').getValue() === 'E-mail de backup') s.getRange('A2:B2').clearContent(); // versão antiga: o backup agora vai para a própria conta
   var nomes = s.getRange(4, 1, Math.max(s.getLastRow() - 3, 1), 1).getValues()
     .map(function (r) { return String(r[0]).trim(); }).filter(Boolean);
-  return { cep: String(s.getRange('B1').getValue() || ''), emailBackup: String(s.getRange('B2').getValue() || ''), nomes: nomes };
+  return { cep: String(s.getRange('B1').getValue() || ''), emailBackup: dono(), nomes: nomes };
 }
 
 function imagemOk(b64, max) { if (typeof b64 !== 'string' || !b64 || b64.length > max) throw new Error('Imagem inválida ou grande demais.'); return b64; }
@@ -147,7 +149,8 @@ function salvarEntrada(req) {
 function pendentes() {
   var v = planilha().getSheetByName('Registros').getDataRange().getValues().slice(1);
   return { itens: v.filter(function (r) { return r[C.Status] === 'Pendente'; }).map(function (r) {
-    return { id: r[C.ID], entrada: dmDeIso(txt(r[C.Entrada])), bloco: r[C.Bloco], apto: r[C.Apto], nome: r[C.Destinatário], codigo: r[C.Código] };
+    return { id: r[C.ID], entrada: dmDeIso(txt(r[C.Entrada])), bloco: r[C.Bloco], apto: r[C.Apto], nome: r[C.Destinatário], codigo: r[C.Código],
+      dias: diasEntre(txt(r[C.Entrada]), agora().iso), lembrado: r[C['Lembrado em']] ? dmDeIso(txt(r[C['Lembrado em']])).slice(0, 5) : '' };
   }) };
 }
 
@@ -174,6 +177,24 @@ function saida(req) {
   return { feitos: feitos };
 }
 
+function linhaPendente(id) { // [planilha, aba, número da linha, valores] de uma encomenda ainda aguardando
+  var s = planilha().getSheetByName('Registros'), v = s.getDataRange().getValues();
+  for (var i = 1; i < v.length; i++) if (v[i][C.ID] === String(id) && v[i][C.Status] === 'Pendente') return { s: s, n: i + 1, r: v[i] };
+  throw new Error('Encomenda não encontrada ou já retirada.');
+}
+function foto(req) { // foto da etiqueta, para o lembrete
+  var l = linhaPendente(req.id);
+  return { imagem: Utilities.base64Encode(DriveApp.getFileById(l.r[C['Foto (id)']]).getBlob().getBytes()) };
+}
+function lembrar(req) {
+  var t = agora(), l = linhaPendente(req.id), quem = limpa(req.quem, 60);
+  if (l.s.getRange(1, C['Lembrado em'] + 1).getValue() !== 'Lembrado em') l.s.getRange(1, C['Lembrado em'] + 1).setValue('Lembrado em').setFontWeight('bold');
+  l.s.getRange(l.n, C['Lembrado em'] + 1).setNumberFormat('@').setValue(t.iso + ' ' + t.hhmm);
+  logar(pastaDia(t, true), t, 'lembrete', t.hhmm + ' · LEMBRETE · Bloco ' + l.r[C.Bloco] + ', Apto ' + l.r[C.Apto] + ' · ' + l.r[C['Código']] +
+    ' · chegou ' + dmDeIso(txt(l.r[C.Entrada])) + ' · aguardando ' + ha(diasEntre(txt(l.r[C.Entrada]), t.iso)) + ' · lembrado por ' + quem);
+  return { lembrado: t.dm };
+}
+
 function logar(dia, t, tipo, linha) {
   var it = dia.getFilesByName('log.txt'), f = it.hasNext() ? it.next() : null;
   var novo = adicionarLinhaLog(f ? f.getBlob().getDataAsString('UTF-8') : '', tipo, linha, cabecalhoDia(t.y, t.m, t.d));
@@ -195,7 +216,7 @@ function dia(req) {
   planilha().getSheetByName('Registros').getDataRange().getValues().slice(1).forEach(function (r) {
     if (!r[C.ID]) return;
     var ent = txt(r[C.Entrada]), sai = r[C['Saída']] ? txt(r[C['Saída']]) : '';
-    var it = { bloco: r[C.Bloco], apto: r[C.Apto], nome: r[C.Destinatário], codigo: r[C.Código],
+    var it = { id: r[C.ID], dias: diasEntre(ent, hoje), lembrado: r[C['Lembrado em']] ? dmDeIso(txt(r[C['Lembrado em']])).slice(0, 5) : '', bloco: r[C.Bloco], apto: r[C.Apto], nome: r[C.Destinatário], codigo: r[C.Código],
       entrada: dmDeIso(ent), saida: sai ? dmDeIso(sai) : '', retirou: r[C.Retirou], entreguePor: r[C['Entregue por']], recebidoPor: r[C['Recebido por']], _e: ent };
     if (!sai) {
       out.abertas++;
@@ -226,16 +247,9 @@ function salvarConfig(req) {
   var nomes = (Array.isArray(req.nomes) ? req.nomes : []).map(function (n) { return limpa(n, 60).replace(/^[=+\-@]+/, ''); }).filter(function (n, i, a) { return n && a.map(function (x) { return x.toLowerCase(); }).indexOf(n.toLowerCase()) === i; }).slice(0, 30);
   if (!nomes.length) throw new Error('Informe ao menos um nome.');
   var s = planilha().getSheetByName('Config');
-  var antigo = String(s.getRange('B2').getValue() || '').trim().toLowerCase();
   s.getRange('A4:A200').setNumberFormat('@').clearContent();
   s.getRange(4, 1, nomes.length, 1).setValues(nomes.map(function (n) { return [n]; }));
   s.getRange('B1').setNumberFormat('@').setValue(String(req.cep || '').trim().slice(0, 20));
-  var email = String(req.emailBackup || '').trim().toLowerCase().slice(0, 120), dono = '';
-  try { dono = String(Session.getEffectiveUser().getEmail()).toLowerCase(); } catch (e) { /* sem permissão de e-mail: segue */ }
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('E-mail de backup inválido.');
-  if (email && email === dono) throw new Error('Use um e-mail diferente da conta Google do condomínio.');
-  if (email !== antigo) avisarTrocaEmail(antigo, email, limpa(req.quem, 60), dono); // falhou o aviso: não troca
-  s.getRange('A2').setValue('E-mail de backup'); s.getRange('B2').setNumberFormat('@').setValue(email);
   return config();
 }
 
@@ -250,16 +264,6 @@ function resumo() {
 }
 
 // ---------- backup por e-mail ----------
-// Troca do e-mail de backup avisa o endereço antigo e a conta do app: ninguém desvia o backup em silêncio.
-function avisarTrocaEmail(antigo, novo, quem, dono) {
-  var para = [antigo, dono].filter(function (e, i, a) { return e && a.indexOf(e) === i; });
-  if (!para.length) return;
-  var t = agora();
-  MailApp.sendEmail({ to: para.join(','), subject: 'Encomendas: o e-mail de backup foi trocado',
-    body: 'O e-mail que recebe o backup das encomendas foi trocado.\n\nAntes: ' + (antigo || 'nenhum') + '\nAgora: ' + (novo || 'nenhum') +
-      '\nQuando: ' + t.dm + ' às ' + t.hhmm + '\nNo app, quem estava recebendo: ' + (quem || 'não informado') +
-      '\n\nSe ninguém da portaria pediu essa troca, troque o PIN do sistema e corrija o e-mail em Configurações.' });
-}
 
 function montarBackup(de, ate) {
   var raiz = pastaRaiz(), partes = [];
@@ -280,8 +284,8 @@ function montarBackup(de, ate) {
 }
 
 function enviarBackup(rotulo, de, ate) {
-  var para = config().emailBackup;
-  if (!para) throw new Error('E-mail de backup não configurado. Preencha em Configurações.');
+  var para = dono(); // o backup vai para a própria conta dona do app (teste: Filipe; depois: condomínio)
+  if (!para) throw new Error('Não foi possível ler o e-mail da conta do app.');
   var b = montarBackup(de, ate);
   MailApp.sendEmail({
     to: para,

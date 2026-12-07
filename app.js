@@ -1,7 +1,16 @@
 const $ = id => document.getElementById(id);
-const LS = localStorage;
-const TELAS = ['pin', 'quem', 'inicio', 'conferir', 'feito', 'lista', 'assinar', 'ver', 'config'];
-const S = { cfg: null, fotoP: null, rodada: 0, job: null, dados: null, filtro: 'todas', sel: new Set(), pend: [] };
+// Chaves deste app no navegador sempre com prefixo enc_: não lê nem apaga as de outros apps do mesmo endereço.
+const LS = new Proxy({}, {
+  get: (_, k) => localStorage.getItem('enc_' + k) ?? undefined,
+  set: (_, k, v) => (localStorage.setItem('enc_' + k, v), true),
+  deleteProperty: (_, k) => (localStorage.removeItem('enc_' + k), true)
+});
+if (!LS.migrado) { // uma vez: versões antigas deste app gravaram 'pin', 'quem', 'chave' e 'api' sem prefixo
+  for (const k of ['quem', 'chave', 'pin']) { const v = localStorage.getItem(k); if (v !== null && LS[k] === undefined) LS[k] = v; localStorage.removeItem(k); }
+  localStorage.removeItem('api'); LS.migrado = '1';
+}
+const TELAS = ['pin', 'quem', 'inicio', 'conferir', 'feito', 'lista', 'lembrar', 'assinar', 'ver', 'config', 'diag'];
+const S = { cfg: null, fotoP: null, rodada: 0, job: null, dados: null, filtro: 'todas', sel: new Set(), pend: [], volta: null, T: null };
 let pilha = [];
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
@@ -65,7 +74,7 @@ $('turno').onclick = $('trocar').onclick = async () => {
   if (!S.cfg) try { S.cfg = await api('config'); } catch (e) { return aviso(e.message, true); }
   mostrarQuem();
 };
-$('voltar').onclick = () => ir('inicio');
+$('voltar').onclick = () => { const v = S.volta; S.volta = null; v === 'lista' ? desenharLista() : v === 'ver' ? desenharVer() : 0; ir(v || 'inicio'); };
 
 // ---------- entrada ----------
 const CAMPOS = ['fBloco', 'fApto', 'fNome', 'fCodigo', 'fCep'];
@@ -84,17 +93,18 @@ function preencher(campos) { // nunca sobrescreve o que a pessoa digitou
 $('cam').onchange = async e => {
   const arq = e.target.files[0]; e.target.value = ''; if (!arq) return;
   const rodada = ++S.rodada, T = { t0: performance.now() }, atual = () => rodada === S.rodada, ms = () => Math.round(performance.now() - T.t0);
-  CAMPOS.forEach(id => { const el = $(id); el.value = ''; el.dataset.user = ''; el.placeholder = 'lendo…'; });
+  CAMPOS.forEach(id => { const el = $(id); el.value = ''; el.dataset.user = ''; el.placeholder = 'lendo…'; el.classList.add('lendo'); });
+  S.T = T;
   $('aviso').hidden = true; $('foto').src = URL.createObjectURL(arq);
   const d = new Date(); $('meta').textContent = 'Registro: ' + d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + ' · Recebido por: ' + LS.quem;
   ir('conferir'); T.tela = ms();
   try {
     S.fotoP = comprimir(arq); const { pb, canvas } = await S.fotoP; T.comprime = ms();
-    codigoDeBarras(canvas).then(c => { if (c && atual()) { preencher({ codigo: c }); T.barras = ms(); } });
+    codigoDeBarras(canvas).then(c => { if (c && atual()) { preencher({ codigo: c }); T.barras = ms(); T.codBarras = c; } });
     const r = await api('ocr', { imagem: await b64(pb) });
-    if (atual()) { preencher(r.campos); T.ocr = ms(); T.servidor = r.servidorMs; T.etapas = r.tempos; if (r.aviso) aviso(r.aviso, true); }
+    if (atual()) { T.codOcr = r.campos.codigo; preencher(r.campos); T.ocr = ms(); T.servidor = r.servidorMs; T.etapas = r.tempos; if (r.aviso) aviso(r.aviso, true); }
   } catch (err) { if (atual()) aviso(err.message, true); }
-  finally { if (atual()) CAMPOS.forEach(id => $(id).placeholder = ''); (window.__tempos = window.__tempos || []).push(T); }
+  finally { if (atual()) CAMPOS.forEach(id => { $(id).placeholder = ''; $(id).classList.remove('lendo'); }); }
 };
 async function comprimir(arq) { // grande colorida (oficial) + pequena cinza (só pro OCR)
   const bmp = await createImageBitmap(arq, { imageOrientation: 'from-image' }), lado = Math.max(bmp.width, bmp.height);
@@ -134,7 +144,7 @@ $('refila').onclick = () => { if (fila[0]) fila[0].estado = 'enviando'; renderFi
 addEventListener('beforeunload', e => { if (fila.length) { e.preventDefault(); e.returnValue = ''; } });
 function pintaFeito(j) {
   if (j !== S.job) return;
-  $('feitoTitulo').textContent = j.estado === 'ok' ? 'Entrada salva ✓' : 'Salvando…';
+  $('feitoTitulo').textContent = j.estado === 'ok' ? 'Entrada salva' : 'Salvando…';
   $('feitoInfo').textContent = j.estado === 'ok' ? j.arquivo : 'Você já pode seguir para a próxima encomenda.';
   $('zap').disabled = j.estado !== 'ok';
 }
@@ -142,6 +152,7 @@ $('salvarE').onclick = () => {
   const reg = { bloco: $('fBloco').value.trim(), apto: $('fApto').value.trim(), nome: $('fNome').value.trim(), codigo: $('fCodigo').value.trim(), cep: $('fCep').value.trim() };
   if (!reg.bloco || !reg.apto) return aviso('Preencha bloco e apto.', true);
   S.rodada++; // ignora OCR que ainda esteja chegando
+  guardaDiag(reg);
   const j = { uid: crypto.randomUUID().replace(/-/g, '').slice(0, 8), reg, quem: LS.quem, fotoP: S.fotoP, estado: 'enviando' };
   S.job = j; fila.push(j); pintaFeito(j); ir('feito', false); drenar();
 };
@@ -164,11 +175,13 @@ function desenharLista() {
   const itens = S.pend.filter(p => !q || `bloco ${p.bloco} apto ${p.apto} ${p.bloco}/${p.apto} ${p.nome} ${p.codigo}`.toLowerCase().includes(q));
   if (!itens.length) box.innerHTML = '<p class="mudo">Nenhuma encomenda aguardando retirada. Quando chegar uma, toque em Entrada na tela inicial.</p>';
   itens.forEach(p => {
-    const b = document.createElement('button'); b.className = 'opt' + (S.sel.has(p.id) ? ' sel' : '');
-    b.innerHTML = '<b></b><span></span>'; b.firstChild.textContent = `Bloco ${p.bloco} · Apto ${p.apto} — ${p.nome || 'sem nome'}`;
-    b.lastChild.textContent = `${p.codigo || 'sem código'} · chegou ${p.entrada}`;
-    b.onclick = () => { S.sel.has(p.id) ? S.sel.delete(p.id) : S.sel.add(p.id); desenharLista(); };
-    box.append(b);
+    const card = document.createElement('div'); card.className = 'pend' + (S.sel.has(p.id) ? ' sel' : '');
+    const b = document.createElement('button'), t = document.createElement('b'), sub = document.createElement('span');
+    b.className = 'opt'; b.setAttribute('aria-pressed', String(S.sel.has(p.id)));
+    t.textContent = `Bloco ${p.bloco} · Apto ${p.apto} — ${p.nome || 'sem nome'}`;
+    sub.textContent = `${p.codigo || 'sem código'} · chegou ${p.entrada} · ${diasTxt(p.dias)}`;
+    b.append(t, sub); b.onclick = () => { S.sel.has(p.id) ? S.sel.delete(p.id) : S.sel.add(p.id); desenharLista(); };
+    card.append(b, linhaLembrar(p, 'lista')); box.append(card);
   });
   $('irAssinar').disabled = !S.sel.size;
   $('irAssinar').textContent = S.sel.size ? `Continuar (${S.sel.size})` : 'Continuar';
@@ -215,6 +228,7 @@ function cartao(it, cls) {
   b.textContent = `${it.codigo || 'sem código'} · chegou ${it.entrada} · recebida por ${it.recebidoPor}`;
   c.className = 'sit'; c.textContent = it.situacao;
   d.append(a, b, c);
+  if (S.filtro === 'aguardando' && !it.saida) d.append(linhaLembrar(it, 'ver'));
   if (it.saida) { e.textContent = `Retirou: ${it.retirou} · entregue por ${it.entreguePor}`; d.append(e); }
   return d;
 }
@@ -246,8 +260,10 @@ function desenharVer() {
 }
 async function atualizaResumo() {
   try {
-    const r = await api('resumo'); $('aviso7').hidden = !r.maisDe7; $('aviso7').textContent = `⚠ ${r.maisDe7} aguardando há mais de 7 dias`;
-    $('avisoBackup').hidden = !r.backupErro; if (r.backupErro) $('avisoBackup').textContent = `⚠ O backup por e-mail falhou em ${r.backupErro.quando}: ${r.backupErro.msg} Toque para abrir Configurações.`;
+    const r = await api('resumo'); $('aviso7').hidden = !r.maisDe7;
+    $('aviso7').textContent = `${r.maisDe7} ${r.maisDe7 === 1 ? 'encomenda aguardando' : 'encomendas aguardando'} há mais de 7 dias · ver quais`;
+    $('bVerTxt').textContent = `Ver encomendas · ${r.aguardando} aguardando`;
+    $('avisoBackup').hidden = !r.backupErro; if (r.backupErro) $('avisoBackup').textContent = `O backup por e-mail falhou em ${r.backupErro.quando}: ${r.backupErro.msg} Toque para abrir Configurações.`;
   } catch { /* sem aviso */ }
 }
 
@@ -255,7 +271,7 @@ async function atualizaResumo() {
 let nomesEdit = [];
 async function abrirConfig() {
   if (!S.cfg) try { S.cfg = await api('config'); } catch (e) { return aviso(e.message, true); }
-  nomesEdit = [...S.cfg.nomes]; $('cCep').value = S.cfg.cep || ''; $('cEmail').value = S.cfg.emailBackup || ''; $('cNovo').value = ''; desenharNomes(); ir('config');
+  nomesEdit = [...S.cfg.nomes]; $('cCep').value = S.cfg.cep || ''; $('cEmail').textContent = S.cfg.emailBackup || 'conta do app'; $('cNovo').value = ''; desenharNomes(); ir('config');
 }
 function desenharNomes() {
   const box = $('cNomes'); box.innerHTML = '';
@@ -270,20 +286,78 @@ $('bConfig').onclick = abrirConfig;
 $('cAdd').onclick = () => { const n = $('cNovo').value.trim(); if (!n) return; nomesEdit.push(n); $('cNovo').value = ''; desenharNomes(); };
 async function salvarCfg() {
   const n = $('cNovo').value.trim(); if (n) { nomesEdit.push(n); $('cNovo').value = ''; desenharNomes(); }
-  S.cfg = await api('salvarConfig', { cep: $('cCep').value.trim(), emailBackup: $('cEmail').value.trim(), nomes: nomesEdit, quem: LS.quem });
+  S.cfg = await api('salvarConfig', { cep: $('cCep').value.trim(), nomes: nomesEdit });
 }
 $('cSalvar').onclick = () => acao($('cSalvar'), async () => {
   await salvarCfg(); aviso('Configurações salvas');
   if (S.cfg.nomes.includes(LS.quem)) ir('inicio'); else { delete LS.quem; mostrarQuem(); }
 });
 $('bkAgora').onclick = () => acao($('bkAgora'), async () => {
-  await salvarCfg(); aviso('Enviando backup…');
+  aviso('Enviando backup…');
   const r = await api('backupAgora'); aviso(`Backup enviado para ${r.para}`); atualizaResumo();
 });
 $('avisoBackup').onclick = abrirConfig;
+$('bDiag').onclick = () => { desenharDiag(); S.volta = 'config'; ir('diag'); };
+
+// ---------- lembrar morador ----------
+const diasTxt = n => n <= 0 ? 'chegou hoje' : n === 1 ? 'há 1 dia' : `há ${n} dias`;
+function textoLembrete(p) {
+  const [dm, hm] = String(p.entrada).split(' ');
+  return `Olá! Sua encomenda ${p.dias <= 0 ? 'chegou hoje e está aguardando na administração' : `está aguardando na administração ${diasTxt(p.dias)}`} 📦\nBloco ${p.bloco} · Apto ${p.apto}\nCódigo: ${p.codigo || 'sem código'}\nChegou em ${dm} às ${hm}\nPode retirar na administração.`;
+}
+function linhaLembrar(p, origem) {
+  const l = document.createElement('div'), info = document.createElement('small'), b = document.createElement('button');
+  l.className = 'lembra'; info.textContent = p.lembrado ? `Lembrado em ${p.lembrado}` : 'Ainda não lembrado';
+  b.textContent = 'Lembrar morador'; b.onclick = () => abrirLembrete(p, origem);
+  l.append(info, b); return l;
+}
+async function abrirLembrete(p, origem) {
+  S.lembra = { p, foto: null }; S.volta = origem;
+  $('lTexto').textContent = textoLembrete(p); $('lFoto').hidden = true; $('lZap').disabled = true; $('lZap').textContent = 'Carregando foto…';
+  ir('lembrar');
+  try {
+    const r = await api('foto', { id: p.id }); if (S.lembra.p !== p) return;
+    S.lembra.foto = new Blob([Uint8Array.from(atob(r.imagem), c => c.charCodeAt(0))], { type: 'image/jpeg' });
+    $('lFoto').src = URL.createObjectURL(S.lembra.foto); $('lFoto').hidden = false;
+  } catch (e) { aviso(e.message + ' O lembrete vai sem a foto.', true); }
+  $('lZap').disabled = false; $('lZap').textContent = 'Enviar no WhatsApp';
+}
+$('lZap').onclick = async () => {
+  const { p, foto } = S.lembra, texto = textoLembrete(p), f = foto && new File([foto], 'encomenda.jpg', { type: 'image/jpeg' });
+  try {
+    if (f && navigator.canShare && navigator.canShare({ files: [f] })) await navigator.share({ files: [f], text: texto });
+    else await navigator.share({ text: texto });
+  } catch (e) { if (e.name !== 'AbortError') aviso('Não foi possível compartilhar neste aparelho.', true); return; }
+  try { const r = await api('lembrar', { id: p.id, quem: LS.quem }); p.lembrado = r.lembrado; aviso(`Lembrete registrado em ${r.lembrado}`); }
+  catch (e) { aviso(e.message, true); }
+};
+
+// ---------- diagnóstico (só neste aparelho; do morador, só bloco e apto) ----------
+function guardaDiag(reg) {
+  const T = S.T || {}, seg = v => v == null ? null : Math.round(v / 100) / 10, d = new Date();
+  const digitou = $('fCodigo').dataset.user, cod = reg.codigo;
+  const origem = digitou ? 'digitado' : !cod ? 'sem código' : cod === T.codBarras ? (T.codOcr ? 'código de barras (OCR confirmou)' : 'código de barras')
+    : cod === T.codOcr ? (T.codBarras ? 'OCR (corrigiu o código de barras)' : 'OCR') : 'outro';
+  const upload = T.ocr != null && T.comprime != null && T.servidor != null ? T.ocr - T.comprime - T.servidor : null;
+  const lista = JSON.parse(LS.diag || '[]');
+  lista.unshift({ quando: d.toLocaleDateString('pt-BR').slice(0, 5) + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }), bloco: reg.bloco, apto: reg.apto,
+    barras: seg(T.barras), comprime: seg(T.comprime), upload: seg(upload), ocr: seg(T.servidor), total: seg(T.ocr), origem });
+  LS.diag = JSON.stringify(lista.slice(0, 10));
+}
+function desenharDiag() {
+  const box = $('diagLista'), lista = JSON.parse(LS.diag || '[]'); box.innerHTML = '';
+  if (!lista.length) { const p = document.createElement('p'); p.className = 'mudo'; p.textContent = 'Nenhuma entrada registrada neste aparelho ainda.'; box.append(p); return; }
+  const n = v => v == null ? '—' : String(v).replace('.', ',') + ' s';
+  lista.forEach(x => {
+    const c = document.createElement('div'), t = document.createElement('b'), a = document.createElement('span'), b = document.createElement('span');
+    c.className = 'item'; t.textContent = `${x.quando} · Bloco ${x.bloco} · Apto ${x.apto}`;
+    a.textContent = `Código de barras ${n(x.barras)} · compressão ${n(x.comprime)} · envio ${n(x.upload)} · OCR ${n(x.ocr)}`;
+    b.className = 'sit'; b.textContent = `Campos prontos em ${n(x.total)} · código veio de: ${x.origem}`;
+    c.append(t, a, b); box.append(c);
+  });
+}
 
 // ---------- início ----------
-delete LS.api; // versões antigas guardavam o endereço no aparelho; agora vem de config.js
 if (LS.pin && !LS.chave) S.pin = LS.pin; // versões antigas guardavam o PIN: troca por uma chave do aparelho
 if (LS.chave || S.pin) { // abre já na tela inicial; confere a chave em segundo plano
   if (LS.quem) ir('inicio');

@@ -2,27 +2,31 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' blob: data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
-<meta name="theme-color" content="#1B2430">
+<meta name="theme-color" content="#f3e6d6">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>Encomendas</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header id="topo" hidden>
   <button id="voltar" class="link" aria-label="Voltar">‹ Voltar</button>
-  <button id="turno" class="link"></button>
+  <button id="turno" class="turno"></button>
   <button id="trocar" class="trocar">Trocar</button>
 </header>
 <main>
   <section id="pin" hidden>
     <h1>Encomendas</h1>
+    <p class="mudo">Digite o PIN da portaria. Ele só é pedido uma vez neste aparelho.</p>
     <p id="pinMsg" class="erro" hidden></p>
     <label>PIN<input id="pinIn" type="password" autocapitalize="off" autocomplete="off"></label>
-    <button class="grande" id="pinOk">Entrar</button>
+    <button class="grande acao" id="pinOk">Entrar</button>
   </section>
 
   <section id="quem" hidden>
@@ -31,11 +35,14 @@
   </section>
 
   <section id="inicio" hidden>
-    <button class="grande entrada" id="bEntrada">Entrada<small>chegou encomenda</small></button>
-    <button class="grande saida" id="bSaida">Saída<small>morador retirou</small></button>
-    <button class="alerta" id="avisoBackup" hidden></button>
+    <button class="tile acao" id="bEntrada"><span>Entrada</span><small>Chegou encomenda: tire a foto da etiqueta</small></button>
+    <button class="tile escuro" id="bSaida"><span>Saída</span><small>Morador veio retirar</small></button>
+    <button class="destaque" id="bVer">
+      <svg aria-hidden="true" viewBox="0 0 24 24" width="28" height="28"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M3 7.5 12 12l9-4.5M12 12v9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+      <span id="bVerTxt">Ver encomendas</span><b aria-hidden="true">›</b>
+    </button>
     <button class="alerta" id="aviso7" hidden></button>
-    <button class="link" id="bVer">Ver encomendas</button>
+    <button class="alerta falha" id="avisoBackup" hidden></button>
     <button class="link" id="bConfig">Configurações</button>
   </section>
 
@@ -43,27 +50,36 @@
     <h1>Confira os dados</h1>
     <img id="foto" alt="Foto da etiqueta">
     <p id="aviso" class="erro" hidden></p>
-    <label>Bloco<input id="fBloco" autocomplete="off"></label>
-    <label>Apto<input id="fApto" autocomplete="off"></label>
+    <div class="duas">
+      <label>Bloco<input id="fBloco" autocomplete="off"></label>
+      <label>Apto<input id="fApto" autocomplete="off"></label>
+    </div>
     <label>Destinatário<input id="fNome" autocomplete="off"></label>
     <label>Código de rastreio<input id="fCodigo" autocapitalize="characters" autocomplete="off"></label>
     <label>CEP<input id="fCep" inputmode="numeric" autocomplete="off"></label>
     <p id="meta" class="mudo"></p>
-    <button class="grande entrada" id="salvarE">Salvar entrada</button>
+    <button class="grande acao" id="salvarE">Salvar entrada</button>
   </section>
 
   <section id="feito" hidden>
     <h1 id="feitoTitulo">Salvando…</h1>
     <p id="feitoInfo" class="mudo"></p>
-    <button class="grande" id="zap">Compartilhar no WhatsApp</button>
-    <button class="grande entrada" id="proxima">Próxima</button>
+    <button class="grande zap" id="zap">Compartilhar no WhatsApp</button>
+    <button class="grande acao" id="proxima">Próxima encomenda</button>
   </section>
 
   <section id="lista" hidden>
     <h1>Quem está retirando?</h1>
     <input id="busca" type="search" aria-label="Buscar encomenda" placeholder="Buscar bloco, apto, nome ou código" autocomplete="off">
     <div id="pend" class="pilha"></div>
-    <button class="grande saida" id="irAssinar" disabled>Continuar</button>
+    <button class="grande acao" id="irAssinar" disabled>Continuar</button>
+  </section>
+
+  <section id="lembrar" hidden>
+    <h1>Lembrar morador</h1>
+    <img id="lFoto" alt="Foto da etiqueta" hidden>
+    <p id="lTexto" class="previa"></p>
+    <button class="grande zap" id="lZap" disabled>Carregando foto…</button>
   </section>
 
   <section id="assinar" hidden>
@@ -72,7 +88,7 @@
     <label>Nome de quem retirou<input id="retirou" autocomplete="off"></label>
     <div class="assHead"><span>Assinatura</span><button class="link" id="limpar">Limpar</button></div>
     <canvas id="ass" role="img" aria-label="Campo de assinatura: desenhe com o dedo"></canvas>
-    <button class="grande saida" id="salvarS">Salvar saída</button>
+    <button class="grande acao" id="salvarS">Salvar saída</button>
   </section>
 
   <section id="ver" hidden>
@@ -83,9 +99,9 @@
       <button class="chip" data-f="retiradas" aria-pressed="false">Retiradas</button>
     </div>
     <div class="datas" id="datas">
-      <button class="opt" id="diaAnt" aria-label="Dia anterior">‹</button>
+      <button class="seta" id="diaAnt" aria-label="Dia anterior">‹</button>
       <input id="dia" type="date" aria-label="Dia">
-      <button class="opt" id="diaPro" aria-label="Próximo dia">›</button>
+      <button class="seta" id="diaPro" aria-label="Próximo dia">›</button>
     </div>
     <div id="verLista" class="pilha"></div>
     <a class="link" id="lPasta" target="_blank" rel="noopener" hidden>Abrir pasta do dia</a>
@@ -95,13 +111,23 @@
   <section id="config" hidden>
     <h1>Configurações</h1>
     <label>CEP do condomínio<input id="cCep" inputmode="numeric" autocomplete="off"></label>
-    <label>E-mail de backup<input id="cEmail" type="email" inputmode="email" autocomplete="off" placeholder="nome@exemplo.com"></label>
-    <p class="mudo">Use um e-mail diferente da conta Google do condomínio. Todo segunda-feira, às 7h, e no dia 1º de cada mês, o app envia o log e a planilha para esse endereço.</p>
-    <button class="opt" id="bkAgora">Enviar backup agora</button>
+    <div class="cartao">
+      <h2>Backup por e-mail</h2>
+      <p>Backup semanal enviado para: <b id="cEmail">…</b></p>
+      <p class="mudo">Toda segunda-feira às 7h e no dia 1º de cada mês, com o log e a planilha.</p>
+      <button class="grande claro" id="bkAgora">Enviar backup agora</button>
+    </div>
     <h2>Quem recebe</h2>
     <div id="cNomes" class="pilha"></div>
-    <div class="add"><input id="cNovo" aria-label="Novo nome" placeholder="Novo nome" autocomplete="off"><button class="opt" id="cAdd">Adicionar</button></div>
-    <button class="grande" id="cSalvar">Salvar</button>
+    <div class="add"><input id="cNovo" aria-label="Novo nome" placeholder="Novo nome" autocomplete="off"><button class="grande claro" id="cAdd">Adicionar</button></div>
+    <button class="grande acao" id="cSalvar">Salvar</button>
+    <button class="link" id="bDiag">Diagnóstico</button>
+  </section>
+
+  <section id="diag" hidden>
+    <h1>Diagnóstico</h1>
+    <p class="mudo">Últimas 10 entradas neste aparelho. Tempo de cada etapa, em segundos.</p>
+    <div id="diagLista" class="pilha"></div>
   </section>
 </main>
 <div id="fila" role="alert" hidden><span></span><button class="link" id="refila">Tentar de novo</button></div>
