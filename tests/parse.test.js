@@ -20,4 +20,8 @@ let log = P.adicionarLinhaLog('', 'entrada', 'E1', h);
 log = P.adicionarLinhaLog(log, 'saida', 'S1', h);
 log = P.adicionarLinhaLog(log, 'entrada', 'E2', h);
 assert.strictEqual(log, `${h}\nENTRADAS\nE1\nE2\n\nSAÍDAS\nS1\n`);
+assert.strictEqual(P.diasEntre('2026-12-07 10:17', '2026-12-10'), 3);
+assert.strictEqual(P.diasEntre('2026-11-30', '2026-12-01'), 1);
+assert.deepStrictEqual([0, 1, 3].map(P.depois), ['no mesmo dia', '1 dia depois', '3 dias depois']);
+assert.deepStrictEqual([0, 1, 7].map(P.ha), ['chegou no dia', 'há 1 dia', 'há 7 dias']);
 console.log('ok');

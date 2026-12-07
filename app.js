@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const LS = localStorage;
-const TELAS = ['pin', 'quem', 'inicio', 'conferir', 'feito', 'lista', 'assinar', 'consulta'];
+const TELAS = ['pin', 'quem', 'inicio', 'conferir', 'feito', 'lista', 'assinar', 'ver', 'config'];
 const S = { cfg: null, foto: null, fotoId: null, ultimo: null, sel: new Set(), pend: [] };
 let pilha = [];
 
@@ -49,9 +49,10 @@ function mostrarQuem() {
     const b = document.createElement('button'); b.className = 'opt'; b.innerHTML = '<b></b>'; b.firstChild.textContent = n;
     b.onclick = () => { LS.quem = n; ir('inicio'); }; $('quemLista').append(b);
   });
+  const e = document.createElement('button'); e.className = 'link'; e.textContent = 'Editar lista de nomes'; e.onclick = abrirConfig; $('quemLista').append(e);
   ir('quem');
 }
-$('trocar').onclick = () => S.cfg ? mostrarQuem() : api('config').then(c => { S.cfg = c; mostrarQuem(); }).catch(e => aviso(e.message, true));
+$('turno').onclick = $('trocar').onclick = () => S.cfg ? mostrarQuem() : api('config').then(c => { S.cfg = c; mostrarQuem(); }).catch(e => aviso(e.message, true));
 $('voltar').onclick = () => ir('inicio');
 
 // ---------- entrada ----------
@@ -145,12 +146,59 @@ $('salvarS').onclick = () => acao($('salvarS'), async () => {
   aviso(`Saída salva (${r.feitos})`); ir('inicio');
 });
 
-// ---------- consulta ----------
-$('bConsulta').onclick = () => acao($('bConsulta'), async () => {
-  const r = await api('consulta');
-  $('consultaInfo').textContent = r.pasta ? '' : 'Ainda não há registros hoje.';
-  for (const [id, url] of [['lPasta', r.pasta], ['lLog', r.log]]) { $(id).hidden = !url; if (url && LINK_OK.test(url)) $(id).href = url; else $(id).hidden = true; }
-  ir('consulta');
+// ---------- ver encomendas ----------
+const hojeISO = () => new Date().toLocaleDateString('sv-SE');
+const somaDia = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv-SE'); };
+$('bVer').onclick = () => { $('dia').value = hojeISO(); ir('ver'); carregarDia(); };
+$('diaAnt').onclick = () => { $('dia').value = somaDia($('dia').value, -1); carregarDia(); };
+$('diaPro').onclick = () => { $('dia').value = somaDia($('dia').value, 1); carregarDia(); };
+$('dia').onchange = () => $('dia').value && carregarDia();
+function cartao(it, cls) {
+  const d = document.createElement('div'); d.className = 'item ' + cls;
+  const a = document.createElement('b'), b = document.createElement('span'), c = document.createElement('span'), e = document.createElement('span');
+  a.textContent = `Bloco ${it.bloco} · Apto ${it.apto} — ${it.nome || 'sem nome'}`;
+  b.textContent = `${it.codigo || 'sem código'} · chegou ${it.entrada} · recebida por ${it.recebidoPor}`;
+  c.className = 'sit'; c.textContent = it.situacao;
+  d.append(a, b, c);
+  if (it.saida) { e.textContent = `Retirou: ${it.retirou} · entregue por ${it.entreguePor}`; d.append(e); }
+  return d;
+}
+async function carregarDia() {
+  const data = $('dia').value, box = $('verLista'); box.textContent = 'Carregando…';
+  try {
+    const [r, l] = await Promise.all([api('dia', { data }), api('consulta', { data })]);
+    if ($('dia').value !== data) return; // usuário já mudou de dia
+    box.innerHTML = '';
+    [['Chegaram neste dia', r.chegaram, it => it.saida ? 'ok' : 'aberta'], ['Retiradas neste dia', r.retiradas, () => 'ok'], ['Aguardando retirada (chegaram antes)', r.aguardando, () => 'aberta']].forEach(([t, itens, cor]) => {
+      const h = document.createElement('h2'); h.textContent = `${t} (${itens.length})`; box.append(h);
+      if (!itens.length) { const p = document.createElement('p'); p.className = 'mudo'; p.textContent = 'Nenhuma.'; box.append(p); }
+      itens.forEach(it => box.append(cartao(it, cor(it))));
+    });
+    for (const [id, url] of [['lPasta', l.pasta], ['lLog', l.log]]) { $(id).hidden = !(url && LINK_OK.test(url)); if (!$(id).hidden) $(id).href = url; }
+  } catch (e) { box.textContent = ''; aviso(e.message, true); }
+}
+
+// ---------- configurações ----------
+let nomesEdit = [];
+function abrirConfig() {
+  nomesEdit = [...S.cfg.nomes]; $('cCep').value = S.cfg.cep || ''; $('cNovo').value = ''; desenharNomes(); ir('config');
+}
+function desenharNomes() {
+  const box = $('cNomes'); box.innerHTML = '';
+  nomesEdit.forEach((n, i) => {
+    const l = document.createElement('div'), t = document.createElement('input'), x = document.createElement('button');
+    l.className = 'linha'; t.value = n; t.setAttribute('aria-label', 'Nome ' + (i + 1)); t.oninput = () => nomesEdit[i] = t.value;
+    x.className = 'opt x'; x.textContent = '✕'; x.setAttribute('aria-label', 'Remover ' + n); x.onclick = () => { nomesEdit.splice(i, 1); desenharNomes(); };
+    l.append(t, x); box.append(l);
+  });
+}
+$('bConfig').onclick = abrirConfig;
+$('cAdd').onclick = () => { const n = $('cNovo').value.trim(); if (!n) return; nomesEdit.push(n); $('cNovo').value = ''; desenharNomes(); };
+$('cSalvar').onclick = () => acao($('cSalvar'), async () => {
+  const n = $('cNovo').value.trim(); if (n) { nomesEdit.push(n); $('cNovo').value = ''; }
+  S.cfg = await api('salvarConfig', { cep: $('cCep').value.trim(), nomes: nomesEdit });
+  aviso('Configurações salvas');
+  if (S.cfg.nomes.includes(LS.quem)) ir('inicio'); else { delete LS.quem; mostrarQuem(); }
 });
 
 // ---------- início ----------

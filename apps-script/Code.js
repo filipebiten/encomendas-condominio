@@ -12,7 +12,7 @@ function doPost(e) {
     lock.waitLock(30000); // lock antes do PIN: contador de falhas atômico
     var erroPin = checarPin(req.pin);
     if (erroPin) return resp({ ok: false, erro: erroPin });
-    var acoes = { config: config, ocr: ocr, salvarEntrada: salvarEntrada, pendentes: pendentes, saida: saida, consulta: consulta };
+    var acoes = { config: config, ocr: ocr, salvarEntrada: salvarEntrada, pendentes: pendentes, saida: saida, consulta: consulta, dia: dia, salvarConfig: salvarConfig };
     if (!acoes[req.acao]) return resp({ ok: false, erro: 'Ação desconhecida' });
     return resp(Object.assign({ ok: true }, acoes[req.acao](req)));
   } catch (err) {
@@ -126,7 +126,7 @@ function saida(req) {
       var arq = pasta.createFile(png.copyBlob().setName(nome));
       s.getRange(i + 1, C.Status + 1, 1, 5).setValues([['Entregue', t.iso + ' ' + t.hhmm, req.retirou, req.entreguePor, arq.getId()]]);
       logar(dia, t, 'saida', t.hhmm + ' · Bloco ' + r.bloco + ', Apto ' + r.apto + ' · ' + r.codigo + ' · chegou ' +
-        dmDeIso(txt(v[i][C.Entrada])) + ' · retirou: ' + req.retirou + ' (assinou) · entregue por ' + req.entreguePor);
+        dmDeIso(txt(v[i][C.Entrada])) + ' · retirada ' + depois(diasEntre(txt(v[i][C.Entrada]), t.iso)) + ' · retirou: ' + req.retirou + ' (assinou) · entregue por ' + req.entreguePor);
       feitos++; break;
     }
   });
@@ -139,9 +139,45 @@ function logar(dia, t, tipo, linha) {
   if (f) f.setContent(novo); else dia.createFile('log.txt', novo, 'text/plain');
 }
 
-function consulta() {
-  var dia = pastaDia(agora(), false);
+function consulta(req) {
+  var dia = pastaDia({ iso: req.data || agora().iso }, false);
   if (!dia) return { pasta: null, log: null };
   var it = dia.getFilesByName('log.txt');
   return { pasta: dia.getUrl(), log: it.hasNext() ? it.next().getUrl() : null };
+}
+
+// Registros de um dia: chegaram nele, retirados nele e (chegados antes) ainda aguardando no fim dele
+function dia(req) {
+  var D = req.data;
+  if (!/^\d{4}-\d\d-\d\d$/.test(D)) throw new Error('Data inválida.');
+  var hoje = agora().iso, out = { chegaram: [], retiradas: [], aguardando: [] };
+  planilha().getSheetByName('Registros').getDataRange().getValues().slice(1).forEach(function (r) {
+    if (!r[C.ID]) return;
+    var ent = txt(r[C.Entrada]), sai = r[C['Saída']] ? txt(r[C['Saída']]) : '';
+    var it = { bloco: r[C.Bloco], apto: r[C.Apto], nome: r[C.Destinatário], codigo: r[C.Código],
+      entrada: dmDeIso(ent), saida: sai ? dmDeIso(sai) : '', retirou: r[C.Retirou], entreguePor: r[C['Entregue por']], recebidoPor: r[C['Recebido por']], _e: ent };
+    if (ent.slice(0, 10) === D) {
+      it.situacao = sai ? 'Retirada em ' + it.saida + ' (' + depois(diasEntre(ent, sai)) + ')' : 'Ainda não retirada · ' + ha(diasEntre(ent, hoje));
+      out.chegaram.push(it);
+    }
+    if (sai && sai.slice(0, 10) === D) {
+      out.retiradas.push(Object.assign({}, it, { situacao: 'Chegou ' + it.entrada + ' · retirada ' + depois(diasEntre(ent, sai)) }));
+    }
+    if (ent.slice(0, 10) < D && (!sai || sai.slice(0, 10) > D)) {
+      it.situacao = 'Chegou ' + it.entrada + ' · ' + ha(diasEntre(ent, D));
+      out.aguardando.push(it);
+    }
+  });
+  Object.keys(out).forEach(function (k) { out[k].sort(function (a, b) { return a._e < b._e ? -1 : 1; }); });
+  return out;
+}
+
+function salvarConfig(req) {
+  var nomes = (req.nomes || []).map(function (n) { return String(n).trim().slice(0, 60); }).filter(Boolean).slice(0, 30);
+  if (!nomes.length) throw new Error('Informe ao menos um nome.');
+  var s = planilha().getSheetByName('Config');
+  s.getRange('A4:A200').setNumberFormat('@').clearContent();
+  s.getRange(4, 1, nomes.length, 1).setValues(nomes.map(function (n) { return [n]; }));
+  s.getRange('B1').setNumberFormat('@').setValue(String(req.cep || '').trim().slice(0, 20));
+  return config();
 }

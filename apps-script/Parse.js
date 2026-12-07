@@ -70,4 +70,11 @@ function adicionarLinhaLog(texto, tipo, linha, cabecalho) {
   }
   return texto.replace(/\s+$/, '') + '\n' + linha + '\n';
 }
-if (typeof module !== 'undefined') module.exports = { parseEtiqueta, cepIgual, nomeArquivo, cabecalhoDia, adicionarLinhaLog };
+// dias corridos entre duas datas 'yyyy-MM-dd[ HH:mm]'
+function diasEntre(a, b) {
+  var t = function (x) { var p = x.slice(0, 10).split('-'); return Date.UTC(+p[0], +p[1] - 1, +p[2]); };
+  return Math.round((t(b) - t(a)) / 86400000);
+}
+function depois(n) { return n <= 0 ? 'no mesmo dia' : n === 1 ? '1 dia depois' : n + ' dias depois'; }
+function ha(n) { return n <= 0 ? 'chegou no dia' : n === 1 ? 'há 1 dia' : 'há ' + n + ' dias'; }
+if (typeof module !== 'undefined') module.exports = { parseEtiqueta, cepIgual, nomeArquivo, cabecalhoDia, adicionarLinhaLog, diasEntre, depois, ha };

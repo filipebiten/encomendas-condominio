@@ -13,8 +13,8 @@
 <body>
 <header id="topo" hidden>
   <button id="voltar" class="link" aria-label="Voltar">‹ Voltar</button>
-  <span id="turno"></span>
-  <button id="trocar" class="link">Trocar</button>
+  <button id="turno" class="link"></button>
+  <button id="trocar" class="trocar">Trocar</button>
 </header>
 <main>
   <section id="pin" hidden>
@@ -32,7 +32,8 @@
   <section id="inicio" hidden>
     <button class="grande entrada" id="bEntrada">Entrada<small>chegou encomenda</small></button>
     <button class="grande saida" id="bSaida">Saída<small>morador retirou</small></button>
-    <button class="link" id="bConsulta">Ver pasta e log de hoje</button>
+    <button class="link" id="bVer">Ver encomendas</button>
+    <button class="link" id="bConfig">Configurações</button>
   </section>
 
   <section id="conferir" hidden>
@@ -71,11 +72,25 @@
     <button class="grande saida" id="salvarS">Salvar saída</button>
   </section>
 
-  <section id="consulta" hidden>
-    <h1>Hoje</h1>
-    <p id="consultaInfo" class="mudo"></p>
-    <a class="grande" id="lPasta" target="_blank" rel="noopener" hidden>Abrir pasta do dia</a>
-    <a class="grande" id="lLog" target="_blank" rel="noopener" hidden>Abrir log.txt</a>
+  <section id="ver" hidden>
+    <h1>Encomendas</h1>
+    <div class="datas">
+      <button class="opt" id="diaAnt" aria-label="Dia anterior">‹</button>
+      <input id="dia" type="date" aria-label="Dia">
+      <button class="opt" id="diaPro" aria-label="Próximo dia">›</button>
+    </div>
+    <div id="verLista" class="pilha"></div>
+    <a class="link" id="lPasta" target="_blank" rel="noopener" hidden>Abrir pasta do dia</a>
+    <a class="link" id="lLog" target="_blank" rel="noopener" hidden>Abrir log do dia</a>
+  </section>
+
+  <section id="config" hidden>
+    <h1>Configurações</h1>
+    <label>CEP do condomínio<input id="cCep" inputmode="numeric" autocomplete="off"></label>
+    <h2>Quem recebe</h2>
+    <div id="cNomes" class="pilha"></div>
+    <div class="add"><input id="cNovo" placeholder="Novo nome" autocomplete="off"><button class="opt" id="cAdd">Adicionar</button></div>
+    <button class="grande" id="cSalvar">Salvar</button>
   </section>
 </main>
 <div id="msg" role="status" hidden></div>

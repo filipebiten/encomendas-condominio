@@ -31,3 +31,18 @@ canvas#ass{width:100%;height:200px;background:#fff;border:2px dashed var(--mudo)
 #msg{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));max-width:488px;margin:0 auto;background:var(--tinta);color:#fff;padding:14px 16px;border-radius:12px;font-weight:600;z-index:5}
 #msg.erro{background:var(--verm)}
 @media (prefers-reduced-motion:no-preference){.opt{transition:border-color .12s,background .12s}}
+
+.trocar{background:none;border:2px solid #fff;color:#fff;border-radius:10px;font:inherit;font-size:15px;font-weight:600;padding:8px 14px;cursor:pointer}
+h2{font-size:18px;margin:10px 0 0}
+.datas{display:grid;grid-template-columns:64px 1fr 64px;gap:8px}
+.datas .opt{text-align:center;font-size:26px;padding:8px}
+.item{background:#fff;border:2px solid var(--linha);border-radius:14px;padding:14px}
+.item b{display:block;font-size:18px}
+.item span{display:block;color:var(--mudo);font-size:15px}
+.item .sit{color:var(--tinta);font-weight:600}
+.item.aberta{border-left:8px solid var(--fita)}
+.item.ok{border-left:8px solid var(--verde)}
+.add{display:grid;grid-template-columns:1fr auto;gap:8px}
+.linha{display:flex;gap:8px;align-items:center}
+.linha .opt{flex:1}
+.linha .x{width:56px;flex:none;text-align:center;color:var(--verm);font-weight:700}
