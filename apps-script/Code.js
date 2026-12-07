@@ -260,14 +260,3 @@ function instalarGatilhos() {
   ScriptApp.newTrigger('backupSemanal').timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(7).create();
   ScriptApp.newTrigger('backupMensal').timeBased().onMonthDay(1).atHour(7).create();
 }
-
-// USO ÚNICO (será removida): lixeira dos TEMP_ do teste de velocidade de hoje, entre 14:35 e 14:41
-function limparTemp() {
-  var h = agora().iso, de = new Date(h + 'T14:35:00-04:00'), ate = new Date(h + 'T14:41:00-04:00');
-  var dia = pastaDia(agora(), false), ent = dia && sub(dia, 'Entradas', false), it = ent && ent.getFiles(), nomes = [];
-  while (it && it.hasNext()) {
-    var f = it.next(), c = f.getDateCreated();
-    if (/^TEMP_/.test(f.getName()) && c >= de && c <= ate) { nomes.push(f.getName() + ' ' + c.toISOString()); f.setTrashed(true); }
-  }
-  console.log('Lixeira: ' + nomes.length + ' arquivo(s)\n' + nomes.join('\n'));
-}
