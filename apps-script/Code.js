@@ -45,8 +45,8 @@ function dmDeIso(s) { // 'yyyy-MM-dd HH:mm' -> 'dd/MM HH:mm'
 // ---------- planilha e pastas (criadas no primeiro uso) ----------
 function planilha() {
   var id = PROPS.getProperty('SS_ID'), ss;
-  if (id) return SpreadsheetApp.openById(id);
-  var ja = DriveApp.getFilesByName(NOME_PLANILHA); // reaproveita se uma criação anterior parou no meio
+  if (id) { try { return SpreadsheetApp.openById(id); } catch (e) { /* ID inválido: procura/cria de novo */ } }
+  var ja = DriveApp.searchFiles("title = '" + NOME_PLANILHA + "' and mimeType = 'application/vnd.google-apps.spreadsheet' and trashed = false"); // reaproveita se uma criação anterior parou no meio
   if (ja.hasNext()) { ss = SpreadsheetApp.open(ja.next()); PROPS.setProperty('SS_ID', ss.getId()); return ss; }
   ss = SpreadsheetApp.create(NOME_PLANILHA);
   var reg = ss.getSheets()[0].setName('Registros');
