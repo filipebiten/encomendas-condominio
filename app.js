@@ -22,11 +22,15 @@ function ir(tela, voltavel = true) {
 async function api(acao, dados = {}) {
   let r;
   try {
-    r = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ pin: LS.pin, acao, ...dados }) });
+    const cred = LS.chave ? { chave: LS.chave } : { pin: S.pin }; // PIN só no registro do aparelho
+    r = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ ...cred, acao, ...dados }) });
     r = await r.json();
   } catch { throw new Error('Sem conexão com o sistema. Tente de novo.'); }
   if (!r.ok) {
-    if (/PIN incorreto/.test(r.erro) && !S.logando) { delete LS.pin; telaPin('O PIN mudou. Digite o novo PIN.'); throw new Error('O PIN mudou. Digite o novo PIN.'); }
+    if (/PIN incorreto|PIN mudou|PIN do sistema/.test(r.erro) && !S.logando) {
+      const m = /PIN do sistema/.test(r.erro) ? r.erro : 'O PIN mudou. Digite o novo PIN.';
+      delete LS.chave; delete LS.pin; S.pin = null; telaPin(m); throw new Error(m);
+    }
     throw new Error(r.erro);
   }
   return r;
@@ -40,11 +44,12 @@ async function acao(btn, fn) { // trava o botão durante a chamada
 function telaPin(msg) { $('pinMsg').hidden = !msg; $('pinMsg').textContent = msg || ''; ir('pin'); }
 $('pinOk').onclick = async () => {
   const pin = $('pinIn').value.trim(); if (!pin) return telaPin('Digite o PIN.');
-  $('pinOk').disabled = true; LS.pin = pin; S.logando = true;
+  $('pinOk').disabled = true; delete LS.chave; S.pin = pin; S.logando = true;
   try {
+    LS.chave = (await api('registrar')).chave; S.pin = null; delete LS.pin;
     S.cfg = await api('config'); $('pinIn').value = ''; $('pinMsg').hidden = true;
     if (LS.quem && S.cfg.nomes.includes(LS.quem)) { ir('inicio'); atualizaResumo(); } else mostrarQuem();
-  } catch (e) { delete LS.pin; telaPin(e.message); }
+  } catch (e) { S.pin = null; delete LS.chave; telaPin(e.message); }
   finally { S.logando = false; $('pinOk').disabled = false; }
 };
 function mostrarQuem() {
@@ -265,7 +270,7 @@ $('bConfig').onclick = abrirConfig;
 $('cAdd').onclick = () => { const n = $('cNovo').value.trim(); if (!n) return; nomesEdit.push(n); $('cNovo').value = ''; desenharNomes(); };
 async function salvarCfg() {
   const n = $('cNovo').value.trim(); if (n) { nomesEdit.push(n); $('cNovo').value = ''; desenharNomes(); }
-  S.cfg = await api('salvarConfig', { cep: $('cCep').value.trim(), emailBackup: $('cEmail').value.trim(), nomes: nomesEdit });
+  S.cfg = await api('salvarConfig', { cep: $('cCep').value.trim(), emailBackup: $('cEmail').value.trim(), nomes: nomesEdit, quem: LS.quem });
 }
 $('cSalvar').onclick = () => acao($('cSalvar'), async () => {
   await salvarCfg(); aviso('Configurações salvas');
@@ -278,8 +283,11 @@ $('bkAgora').onclick = () => acao($('bkAgora'), async () => {
 $('avisoBackup').onclick = abrirConfig;
 
 // ---------- início ----------
-delete LS.api; // versões antigas guardavam o endereço no aparelho; agora vem de config.js (PIN guardado é mantido)
-if (LS.pin) { // abre já na tela inicial; confere o PIN em segundo plano
+delete LS.api; // versões antigas guardavam o endereço no aparelho; agora vem de config.js
+if (LS.pin && !LS.chave) S.pin = LS.pin; // versões antigas guardavam o PIN: troca por uma chave do aparelho
+if (LS.chave || S.pin) { // abre já na tela inicial; confere a chave em segundo plano
   if (LS.quem) ir('inicio');
-  api('config').then(c => { S.cfg = c; if (!LS.quem) mostrarQuem(); atualizaResumo(); }).catch(() => { if (!LS.quem && LS.pin) telaPin(); });
+  (S.pin ? api('registrar').then(r => { LS.chave = r.chave; S.pin = null; delete LS.pin; }) : Promise.resolve())
+    .then(() => api('config')).then(c => { S.cfg = c; if (!LS.quem) mostrarQuem(); atualizaResumo(); })
+    .catch(() => { if (!LS.quem && LS.chave) telaPin(); });
 } else telaPin();

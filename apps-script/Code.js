@@ -10,9 +10,9 @@ function doPost(e) {
   try {
     var req = JSON.parse(e.postData.contents);
     lock.waitLock(30000); // lock antes do PIN: contador de falhas atômico
-    var erroPin = checarPin(req.pin);
+    var erroPin = autenticar(req);
     if (erroPin) return resp({ ok: false, erro: erroPin });
-    var acoes = { config: config, ocr: ocr, salvarEntrada: salvarEntrada, pendentes: pendentes, saida: saida, consulta: consulta, dia: dia, salvarConfig: salvarConfig, ping: function () { return {}; }, resumo: resumo, backupAgora: backupAgora };
+    var acoes = { registrar: registrar, config: config, ocr: ocr, salvarEntrada: salvarEntrada, pendentes: pendentes, saida: saida, consulta: consulta, dia: dia, salvarConfig: salvarConfig, ping: function () { return {}; }, resumo: resumo, backupAgora: backupAgora };
     if (!acoes[req.acao]) return resp({ ok: false, erro: 'Ação desconhecida' });
     var r = Object.assign({ ok: true }, acoes[req.acao](req)); r.servidorMs = Date.now() - t0; return resp(r);
   } catch (err) {
@@ -21,6 +21,35 @@ function doPost(e) {
 }
 function doGet() { return resp({ ok: true, app: 'encomendas' }); }
 function resp(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+
+// Cada aparelho troca o PIN, uma vez, por uma chave própria. A chave não cai no bloqueio de
+// tentativas erradas (quem está de fora não trava a portaria) e deixa de valer quando o PIN muda.
+function sha(s) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(s), Utilities.Charset.UTF_8)
+    .map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
+}
+function autenticar(req) {
+  var certo = PROPS.getProperty('PIN');
+  if (!certo) return 'PIN não configurado no servidor.';
+  if (req.chave) {
+    var rec = PROPS.getProperty('DEV_' + sha(req.chave).slice(0, 32));
+    return rec && JSON.parse(rec).p === sha(certo).slice(0, 16) ? null : 'O PIN mudou. Digite o novo PIN.';
+  }
+  if (certo.length < 8) return 'O PIN do sistema é curto. Troque por um de 8 ou mais caracteres nas propriedades do script.';
+  return checarPin(req.pin);
+}
+function registrar(req) {
+  if (req.chave) throw new Error('Este aparelho já está registrado.');
+  var atual = sha(PROPS.getProperty('PIN')).slice(0, 16), todas = PROPS.getProperties();
+  var devs = Object.keys(todas).filter(function (k) { return k.indexOf('DEV_') === 0; });
+  devs.forEach(function (k) { if (JSON.parse(todas[k]).p !== atual) PROPS.deleteProperty(k); }); // chaves do PIN antigo
+  devs = devs.filter(function (k) { return JSON.parse(todas[k]).p === atual; })
+    .sort(function (a, b) { return JSON.parse(todas[a]).t - JSON.parse(todas[b]).t; });
+  while (devs.length >= 50) PROPS.deleteProperty(devs.shift()); // ponytail: teto de 50 aparelhos, apaga o mais antigo
+  var chave = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
+  PROPS.setProperty('DEV_' + sha(chave).slice(0, 32), JSON.stringify({ p: atual, t: Date.now() }));
+  return { chave: chave };
+}
 
 function checarPin(pin) {
   var cache = CacheService.getScriptCache();
@@ -197,6 +226,7 @@ function salvarConfig(req) {
   var nomes = (Array.isArray(req.nomes) ? req.nomes : []).map(function (n) { return limpa(n, 60).replace(/^[=+\-@]+/, ''); }).filter(function (n, i, a) { return n && a.map(function (x) { return x.toLowerCase(); }).indexOf(n.toLowerCase()) === i; }).slice(0, 30);
   if (!nomes.length) throw new Error('Informe ao menos um nome.');
   var s = planilha().getSheetByName('Config');
+  var antigo = String(s.getRange('B2').getValue() || '').trim().toLowerCase();
   s.getRange('A4:A200').setNumberFormat('@').clearContent();
   s.getRange(4, 1, nomes.length, 1).setValues(nomes.map(function (n) { return [n]; }));
   s.getRange('B1').setNumberFormat('@').setValue(String(req.cep || '').trim().slice(0, 20));
@@ -204,6 +234,7 @@ function salvarConfig(req) {
   try { dono = String(Session.getEffectiveUser().getEmail()).toLowerCase(); } catch (e) { /* sem permissão de e-mail: segue */ }
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('E-mail de backup inválido.');
   if (email && email === dono) throw new Error('Use um e-mail diferente da conta Google do condomínio.');
+  if (email !== antigo) avisarTrocaEmail(antigo, email, limpa(req.quem, 60), dono); // falhou o aviso: não troca
   s.getRange('A2').setValue('E-mail de backup'); s.getRange('B2').setNumberFormat('@').setValue(email);
   return config();
 }
@@ -219,6 +250,17 @@ function resumo() {
 }
 
 // ---------- backup por e-mail ----------
+// Troca do e-mail de backup avisa o endereço antigo e a conta do app: ninguém desvia o backup em silêncio.
+function avisarTrocaEmail(antigo, novo, quem, dono) {
+  var para = [antigo, dono].filter(function (e, i, a) { return e && a.indexOf(e) === i; });
+  if (!para.length) return;
+  var t = agora();
+  MailApp.sendEmail({ to: para.join(','), subject: 'Encomendas: o e-mail de backup foi trocado',
+    body: 'O e-mail que recebe o backup das encomendas foi trocado.\n\nAntes: ' + (antigo || 'nenhum') + '\nAgora: ' + (novo || 'nenhum') +
+      '\nQuando: ' + t.dm + ' às ' + t.hhmm + '\nNo app, quem estava recebendo: ' + (quem || 'não informado') +
+      '\n\nSe ninguém da portaria pediu essa troca, troque o PIN do sistema e corrija o e-mail em Configurações.' });
+}
+
 function montarBackup(de, ate) {
   var raiz = pastaRaiz(), partes = [];
   for (var iso = de; iso <= ate; iso = isoMais(iso, 1)) {
