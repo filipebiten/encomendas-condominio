@@ -5,8 +5,8 @@ const S = { cfg: null, foto: null, fotoId: null, ultimo: null, sel: new Set(), p
 let pilha = [];
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
-const qs = new URLSearchParams(location.search);
-if (qs.get('api')) { LS.api = qs.get('api'); history.replaceState(null, '', location.pathname); }
+const API_OK = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/;
+const LINK_OK = /^https:\/\/(drive|docs)\.google\.com\//;
 
 function aviso(t, erro) {
   const m = $('msg'); m.textContent = t; m.className = erro ? 'erro' : ''; m.hidden = false;
@@ -39,7 +39,7 @@ function telaPin() {
   $('apiBox').hidden = !!LS.api; ir('pin');
 }
 $('pinOk').onclick = () => acao($('pinOk'), async () => {
-  if (!LS.api) LS.api = $('api').value.trim();
+  if (!LS.api) { const u = $('api').value.trim(); if (!API_OK.test(u)) throw new Error('Endereço inválido.'); LS.api = u; }
   LS.pin = $('pinIn').value.trim(); $('pinIn').value = '';
   S.cfg = await api('config'); mostrarQuem();
 });
@@ -149,7 +149,7 @@ $('salvarS').onclick = () => acao($('salvarS'), async () => {
 $('bConsulta').onclick = () => acao($('bConsulta'), async () => {
   const r = await api('consulta');
   $('consultaInfo').textContent = r.pasta ? '' : 'Ainda não há registros hoje.';
-  for (const [id, url] of [['lPasta', r.pasta], ['lLog', r.log]]) { $(id).hidden = !url; if (url) $(id).href = url; }
+  for (const [id, url] of [['lPasta', r.pasta], ['lLog', r.log]]) { $(id).hidden = !url; if (url && LINK_OK.test(url)) $(id).href = url; else $(id).hidden = true; }
   ir('consulta');
 });
 

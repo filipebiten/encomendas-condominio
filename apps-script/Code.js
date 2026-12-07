@@ -9,9 +9,9 @@ function doPost(e) {
   var lock = LockService.getScriptLock();
   try {
     var req = JSON.parse(e.postData.contents);
+    lock.waitLock(30000); // lock antes do PIN: contador de falhas atômico
     var erroPin = checarPin(req.pin);
     if (erroPin) return resp({ ok: false, erro: erroPin });
-    lock.waitLock(30000);
     var acoes = { config: config, ocr: ocr, salvarEntrada: salvarEntrada, pendentes: pendentes, saida: saida, consulta: consulta };
     if (!acoes[req.acao]) return resp({ ok: false, erro: 'Ação desconhecida' });
     return resp(Object.assign({ ok: true }, acoes[req.acao](req)));
@@ -50,7 +50,7 @@ function planilha() {
   var reg = ss.getSheets()[0].setName('Registros');
   reg.getRange(1, 1, 1, COLS.length).setValues([COLS]).setFontWeight('bold');
   reg.setFrozenRows(1);
-  reg.getRange('B:B').setNumberFormat('@'); reg.getRange('L:L').setNumberFormat('@');
+  reg.getRange(1, 1, reg.getMaxRows(), COLS.length).setNumberFormat('@'); // texto puro: nada vira fórmula
   var cfg = ss.insertSheet('Config');
   cfg.getRange('A1:B1').setValues([['CEP do condomínio', '']]);
   cfg.getRange('A3').setValue('Quem recebe');
@@ -93,7 +93,9 @@ function ocr(req) {
 function salvarEntrada(req) {
   var t = agora(), r = req.registro, dia = pastaDia(t, true);
   var nome = nomeArquivo(r, t.iso, t.hhmm, 'jpg');
-  DriveApp.getFileById(req.fotoId).setName(nome);
+  var foto = DriveApp.getFileById(req.fotoId), pais = foto.getParents();
+  if (!/^TEMP_/.test(foto.getName()) || !pais.hasNext() || pais.next().getName() !== 'Entradas') throw new Error('Foto inválida.');
+  foto.setName(nome);
   planilha().getSheetByName('Registros').appendRow([Utilities.getUuid().slice(0, 8), t.iso + ' ' + t.hhmm,
     r.bloco, r.apto, r.nome, r.codigo, r.cep, req.recebidoPor, req.fotoId, nome, 'Pendente', '', '', '', '']);
   logar(dia, t, 'entrada', t.hhmm + ' · Bloco ' + r.bloco + ', Apto ' + r.apto + ' · ' + r.nome + ' · ' + r.codigo +
