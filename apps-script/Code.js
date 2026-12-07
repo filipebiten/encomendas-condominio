@@ -173,7 +173,7 @@ function dia(req) {
 }
 
 function salvarConfig(req) {
-  var nomes = (req.nomes || []).map(function (n) { return String(n).trim().slice(0, 60); }).filter(Boolean).slice(0, 30);
+  var nomes = (req.nomes || []).map(function (n) { return String(n).trim().slice(0, 60); }).filter(function (n, i, a) { return n && a.map(function (x) { return x.toLowerCase(); }).indexOf(n.toLowerCase()) === i; }).slice(0, 30);
   if (!nomes.length) throw new Error('Informe ao menos um nome.');
   var s = planilha().getSheetByName('Config');
   s.getRange('A4:A200').setNumberFormat('@').clearContent();

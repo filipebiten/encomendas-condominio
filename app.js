@@ -52,7 +52,10 @@ function mostrarQuem() {
   const e = document.createElement('button'); e.className = 'link'; e.textContent = 'Editar lista de nomes'; e.onclick = abrirConfig; $('quemLista').append(e);
   ir('quem');
 }
-$('turno').onclick = $('trocar').onclick = () => S.cfg ? mostrarQuem() : api('config').then(c => { S.cfg = c; mostrarQuem(); }).catch(e => aviso(e.message, true));
+$('turno').onclick = $('trocar').onclick = async () => {
+  if (!S.cfg) try { S.cfg = await api('config'); } catch (e) { return aviso(e.message, true); }
+  mostrarQuem();
+};
 $('voltar').onclick = () => ir('inicio');
 
 // ---------- entrada ----------
@@ -180,7 +183,8 @@ async function carregarDia() {
 
 // ---------- configurações ----------
 let nomesEdit = [];
-function abrirConfig() {
+async function abrirConfig() {
+  if (!S.cfg) try { S.cfg = await api('config'); } catch (e) { return aviso(e.message, true); }
   nomesEdit = [...S.cfg.nomes]; $('cCep').value = S.cfg.cep || ''; $('cNovo').value = ''; desenharNomes(); ir('config');
 }
 function desenharNomes() {
@@ -202,4 +206,7 @@ $('cSalvar').onclick = () => acao($('cSalvar'), async () => {
 });
 
 // ---------- início ----------
-(LS.pin && LS.api) ? api('config').then(c => { S.cfg = c; LS.quem ? ir('inicio') : mostrarQuem(); }).catch(() => telaPin()) : telaPin();
+if (LS.pin && LS.api) { // abre já na tela inicial; confere o PIN em segundo plano
+  if (LS.quem) ir('inicio');
+  api('config').then(c => { S.cfg = c; if (!LS.quem) mostrarQuem(); }).catch(() => { if (!LS.quem) telaPin(); }); // PIN errado já leva à tela de PIN dentro de api()
+} else telaPin();
