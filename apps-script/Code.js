@@ -45,10 +45,9 @@ function dmDeIso(s) { // 'yyyy-MM-dd HH:mm' -> 'dd/MM HH:mm'
 // ---------- planilha e pastas (criadas no primeiro uso) ----------
 function planilha() {
   var id = PROPS.getProperty('SS_ID'), ss;
-  if (id) { try { return SpreadsheetApp.openById(id); } catch (e) { /* ID inválido: procura/cria de novo */ } }
-  var ja = DriveApp.searchFiles("title = '" + NOME_PLANILHA + "' and mimeType = 'application/vnd.google-apps.spreadsheet' and trashed = false"); // reaproveita se uma criação anterior parou no meio
-  if (ja.hasNext()) { ss = SpreadsheetApp.open(ja.next()); PROPS.setProperty('SS_ID', ss.getId()); return ss; }
+  if (id) { try { return SpreadsheetApp.openById(id); } catch (e) { /* ID inválido: cria de novo */ } }
   ss = SpreadsheetApp.create(NOME_PLANILHA);
+  PROPS.setProperty('SS_ID', ss.getId()); // guarda já: evita planilha duplicada se parar no meio
   var reg = ss.getSheets()[0].setName('Registros');
   reg.getRange(1, 1, 1, COLS.length).setValues([COLS]).setFontWeight('bold');
   reg.setFrozenRows(1);
@@ -58,7 +57,6 @@ function planilha() {
   cfg.getRange('A3').setValue('Quem recebe');
   cfg.getRange('A4').setValue('Nome 1 (edite na aba Config)');
   cfg.getRange('A1').setFontWeight('bold'); cfg.getRange('A3').setFontWeight('bold');
-  PROPS.setProperty('SS_ID', ss.getId());
   return ss;
 }
 function pastaRaiz() {
