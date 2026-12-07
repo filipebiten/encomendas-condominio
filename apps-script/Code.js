@@ -46,6 +46,8 @@ function dmDeIso(s) { // 'yyyy-MM-dd HH:mm' -> 'dd/MM HH:mm'
 function planilha() {
   var id = PROPS.getProperty('SS_ID'), ss;
   if (id) return SpreadsheetApp.openById(id);
+  var ja = DriveApp.getFilesByName(NOME_PLANILHA); // reaproveita se uma criação anterior parou no meio
+  if (ja.hasNext()) { ss = SpreadsheetApp.open(ja.next()); PROPS.setProperty('SS_ID', ss.getId()); return ss; }
   ss = SpreadsheetApp.create(NOME_PLANILHA);
   var reg = ss.getSheets()[0].setName('Registros');
   reg.getRange(1, 1, 1, COLS.length).setValues([COLS]).setFontWeight('bold');
@@ -55,7 +57,7 @@ function planilha() {
   cfg.getRange('A1:B1').setValues([['CEP do condomínio', '']]);
   cfg.getRange('A3').setValue('Quem recebe');
   cfg.getRange('A4').setValue('Nome 1 (edite na aba Config)');
-  cfg.getRange('A1,A3').setFontWeight('bold');
+  cfg.getRange('A1').setFontWeight('bold'); cfg.getRange('A3').setFontWeight('bold');
   PROPS.setProperty('SS_ID', ss.getId());
   return ss;
 }
