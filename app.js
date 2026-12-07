@@ -1,7 +1,7 @@
 const $ = id => document.getElementById(id);
 const LS = localStorage;
 const TELAS = ['pin', 'quem', 'inicio', 'conferir', 'feito', 'lista', 'assinar', 'ver', 'config'];
-const S = { cfg: null, foto: null, fotoId: null, ultimo: null, sel: new Set(), pend: [] };
+const S = { cfg: null, fotoP: null, rodada: 0, job: null, dados: null, filtro: 'todas', sel: new Set(), pend: [] };
 let pilha = [];
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
@@ -59,53 +59,87 @@ $('turno').onclick = $('trocar').onclick = async () => {
 $('voltar').onclick = () => ir('inicio');
 
 // ---------- entrada ----------
-$('bEntrada').onclick = () => $('cam').click();
-$('proxima').onclick = () => $('cam').click();
+const CAMPOS = ['fBloco', 'fApto', 'fNome', 'fCodigo', 'fCep'];
+const MAPA = { fBloco: 'bloco', fApto: 'apto', fNome: 'nome', fCodigo: 'codigo', fCep: 'cep' };
+$('bEntrada').onclick = $('proxima').onclick = () => { api('ping').catch(() => {}); $('cam').click(); }; // aquece o Apps Script enquanto a câmera abre
+CAMPOS.forEach(id => $(id).addEventListener('input', () => { $(id).dataset.user = '1'; if (id === 'fCep') checaCep(); }));
+function checaCep() {
+  const c = $('fCep').value, cfg = S.cfg && S.cfg.cep;
+  const ok = !c || !cfg || c.replace(/\D/g, '') === cfg.replace(/\D/g, '');
+  $('aviso').textContent = ok ? '' : 'CEP diferente do condomínio. Confira a etiqueta.'; $('aviso').hidden = ok;
+}
+function preencher(campos) { // nunca sobrescreve o que a pessoa digitou
+  CAMPOS.forEach(id => { const v = campos[MAPA[id]]; if (v && !$(id).dataset.user) $(id).value = v; });
+  checaCep();
+}
 $('cam').onchange = async e => {
   const arq = e.target.files[0]; e.target.value = ''; if (!arq) return;
-  aviso('Lendo etiqueta…');
+  const rodada = ++S.rodada, T = { t0: performance.now() }, atual = () => rodada === S.rodada, ms = () => Math.round(performance.now() - T.t0);
+  CAMPOS.forEach(id => { const el = $(id); el.value = ''; el.dataset.user = ''; el.placeholder = 'lendo…'; });
+  $('aviso').hidden = true; $('foto').src = URL.createObjectURL(arq);
+  const d = new Date(); $('meta').textContent = 'Registro: ' + d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + ' · Recebido por: ' + LS.quem;
+  ir('conferir'); T.tela = ms();
   try {
-    const t0 = performance.now();
-    const { blob, canvas } = await comprimir(arq); const t1 = performance.now();
-    S.foto = blob;
-    const img = await b64(blob); const t2 = performance.now();
-    const r = await api('ocr', { imagem: img }); const t3 = performance.now();
-    (window.__tempos = window.__tempos || []).push({ kb: Math.round(blob.size / 1024), comprime: Math.round(t1 - t0), base64: Math.round(t2 - t1), rede_total: Math.round(t3 - t2), ...r.tempos, servidorMs: r.servidorMs });
-    S.fotoId = r.fotoId;
-    if (!r.campos.codigo) r.campos.codigo = await codigoDeBarras(canvas);
-    $('foto').src = URL.createObjectURL(blob);
-    $('fBloco').value = r.campos.bloco; $('fApto').value = r.campos.apto; $('fNome').value = r.campos.nome;
-    $('fCodigo').value = r.campos.codigo; $('fCep').value = r.campos.cep;
-    const av = $('aviso'); const txt = [];
-    if (r.aviso) txt.push(r.aviso);
-    if (!r.cepConfere) txt.push('CEP diferente do condomínio. Confira a etiqueta.');
-    av.textContent = txt.join(' '); av.hidden = !txt.length;
-    const d = new Date(); $('meta').textContent = 'Registro: ' + d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + ' · Recebido por: ' + LS.quem;
-    ir('conferir');
-  } catch (err) { aviso(err.message, true); }
+    S.fotoP = comprimir(arq); const { pb, canvas } = await S.fotoP; T.comprime = ms();
+    codigoDeBarras(canvas).then(c => { if (c && atual()) { preencher({ codigo: c }); T.barras = ms(); } });
+    const r = await api('ocr', { imagem: await b64(pb) });
+    if (atual()) { preencher(r.campos); T.ocr = ms(); T.servidor = r.servidorMs; T.etapas = r.tempos; if (r.aviso) aviso(r.aviso, true); }
+  } catch (err) { if (atual()) aviso(err.message, true); }
+  finally { if (atual()) CAMPOS.forEach(id => $(id).placeholder = ''); (window.__tempos = window.__tempos || []).push(T); }
 };
-async function comprimir(arq) {
-  const bmp = await createImageBitmap(arq, { imageOrientation: 'from-image' });
-  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
-  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
-  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-  return { canvas: c, blob: await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.7)) };
+async function comprimir(arq) { // grande colorida (oficial) + pequena cinza (só pro OCR)
+  const bmp = await createImageBitmap(arq, { imageOrientation: 'from-image' }), lado = Math.max(bmp.width, bmp.height);
+  const desenha = (max, cinza) => {
+    const k = Math.min(1, max / lado), c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    const x = c.getContext('2d'); if (cinza) x.filter = 'grayscale(1)'; x.drawImage(bmp, 0, 0, c.width, c.height); return c;
+  };
+  const grande = desenha(1600), pequeno = desenha(1200, true), jpg = (c, q) => new Promise(ok => c.toBlob(ok, 'image/jpeg', q));
+  const [cor, pb] = await Promise.all([jpg(grande, 0.7), jpg(pequeno, 0.6)]);
+  return { cor, pb, canvas: grande };
 }
 const b64 = blob => new Promise(ok => { const f = new FileReader(); f.onload = () => ok(f.result.split(',')[1]); f.readAsDataURL(blob); });
-async function codigoDeBarras(canvas) { // reserva silenciosa
-  try { const r = await new BarcodeDetector().detect(canvas); return r[0] ? r[0].rawValue : ''; } catch { return ''; }
+async function codigoDeBarras(canvas) { // lê o código de barras no celular; o OCR confirma depois
+  try { const r = await new BarcodeDetector().detect(canvas); const v = r.map(x => x.rawValue.trim().toUpperCase()).find(x => /^[A-Z0-9-]{8,30}$/.test(x)); return v || ''; } catch { return ''; }
 }
-$('salvarE').onclick = () => acao($('salvarE'), async () => {
+
+// fila de envio: a foto oficial sobe em segundo plano e o "Próxima" não espera
+const fila = [];
+let enviando = false;
+function renderFila() {
+  const f = fila[0], falhou = f && f.estado === 'falhou';
+  $('fila').hidden = !falhou; if (falhou) $('fila').firstChild.textContent = `Entrada não enviada (${fila.length} na fila): ${f.erro}`;
+}
+async function drenar() {
+  if (enviando) return; enviando = true;
+  while (fila.length) {
+    const j = fila[0];
+    try {
+      const { cor } = await j.fotoP;
+      const r = await api('salvarEntrada', { uid: j.uid, registro: j.reg, recebidoPor: j.quem, imagem: await b64(cor) });
+      Object.assign(j, { estado: 'ok', chegou: r.chegou, arquivo: r.arquivo, foto: cor }); fila.shift(); pintaFeito(j); atualizaResumo();
+    } catch (err) { j.estado = 'falhou'; j.erro = err.message; break; }
+  }
+  enviando = false; renderFila();
+}
+$('refila').onclick = () => { if (fila[0]) fila[0].estado = 'enviando'; renderFila(); drenar(); };
+addEventListener('beforeunload', e => { if (fila.length) { e.preventDefault(); e.returnValue = ''; } });
+function pintaFeito(j) {
+  if (j !== S.job) return;
+  $('feitoTitulo').textContent = j.estado === 'ok' ? 'Entrada salva ✓' : 'Salvando…';
+  $('feitoInfo').textContent = j.estado === 'ok' ? j.arquivo : 'Você já pode seguir para a próxima encomenda.';
+  $('zap').disabled = j.estado !== 'ok';
+}
+$('salvarE').onclick = () => {
   const reg = { bloco: $('fBloco').value.trim(), apto: $('fApto').value.trim(), nome: $('fNome').value.trim(), codigo: $('fCodigo').value.trim(), cep: $('fCep').value.trim() };
-  if (!reg.bloco || !reg.apto) throw new Error('Preencha bloco e apto.');
-  const r = await api('salvarEntrada', { fotoId: S.fotoId, registro: reg, recebidoPor: LS.quem });
-  S.ultimo = { ...reg, chegou: r.chegou };
-  $('feitoInfo').textContent = r.arquivo; ir('feito', false);
-});
+  if (!reg.bloco || !reg.apto) return aviso('Preencha bloco e apto.', true);
+  S.rodada++; // ignora OCR que ainda esteja chegando
+  const j = { uid: crypto.randomUUID().replace(/-/g, '').slice(0, 8), reg, quem: LS.quem, fotoP: S.fotoP, estado: 'enviando' };
+  S.job = j; fila.push(j); pintaFeito(j); ir('feito', false); drenar();
+};
 $('zap').onclick = async () => {
-  const u = S.ultimo, [dm, hm] = u.chegou.split(' ');
-  const texto = `Olá! Chegou uma encomenda pra você 📦\nBloco ${u.bloco} · Apto ${u.apto}\nCódigo: ${u.codigo}\nChegou em ${dm} às ${hm}\nRecebida por: ${LS.quem}\nPode retirar na administração.`;
-  const f = new File([S.foto], 'encomenda.jpg', { type: 'image/jpeg' });
+  const u = S.job, [dm, hm] = u.chegou.split(' ');
+  const texto = `Olá! Chegou uma encomenda pra você 📦\nBloco ${u.reg.bloco} · Apto ${u.reg.apto}\nCódigo: ${u.reg.codigo}\nChegou em ${dm} às ${hm}\nRecebida por: ${u.quem}\nPode retirar na administração.`;
+  const f = new File([u.foto], 'encomenda.jpg', { type: 'image/jpeg' });
   try {
     if (navigator.canShare && navigator.canShare({ files: [f] })) await navigator.share({ files: [f], text: texto });
     else await navigator.share({ text: texto });
@@ -149,16 +183,22 @@ $('salvarS').onclick = () => acao($('salvarS'), async () => {
   if (!nome) throw new Error('Informe quem retirou.');
   if (!riscou) throw new Error('Peça a assinatura na tela.');
   const r = await api('saida', { ids: [...S.sel], retirou: nome, entreguePor: LS.quem, assinatura: cv.toDataURL('image/png').split(',')[1] });
-  aviso(`Saída salva (${r.feitos})`); ir('inicio');
+  aviso(`Saída salva (${r.feitos})`); ir('inicio'); atualizaResumo();
 });
 
 // ---------- ver encomendas ----------
 const hojeISO = () => new Date().toLocaleDateString('sv-SE');
 const somaDia = (iso, n) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toLocaleDateString('sv-SE'); };
-$('bVer').onclick = () => { $('dia').value = hojeISO(); ir('ver'); carregarDia(); };
+function abrirVer(filtro) { S.filtro = filtro; S.dados = null; $('dia').value = hojeISO(); ir('ver'); carregarDia(); }
+$('bVer').onclick = () => abrirVer('todas');
+$('aviso7').onclick = () => abrirVer('aguardando');
 $('diaAnt').onclick = () => { $('dia').value = somaDia($('dia').value, -1); carregarDia(); };
 $('diaPro').onclick = () => { $('dia').value = somaDia($('dia').value, 1); carregarDia(); };
 $('dia').onchange = () => $('dia').value && carregarDia();
+document.querySelectorAll('.chip').forEach(c => c.onclick = () => {
+  S.filtro = c.dataset.f;
+  if (S.filtro === 'aguardando' && !(S.dados && S.dados.r.todasAbertas)) carregarDia(); else desenharVer();
+});
 function cartao(it, cls) {
   const d = document.createElement('div'); d.className = 'item ' + cls;
   const a = document.createElement('b'), b = document.createElement('span'), c = document.createElement('span'), e = document.createElement('span');
@@ -172,16 +212,31 @@ function cartao(it, cls) {
 async function carregarDia() {
   const data = $('dia').value, box = $('verLista'); box.textContent = 'Carregando…';
   try {
-    const [r, l] = await Promise.all([api('dia', { data }), api('consulta', { data })]);
+    const r = await api('dia', { data, todasAbertas: S.filtro === 'aguardando' });
     if ($('dia').value !== data) return; // usuário já mudou de dia
-    box.innerHTML = '';
-    [['Chegaram neste dia', r.chegaram, it => it.saida ? 'ok' : 'aberta'], ['Retiradas neste dia', r.retiradas, () => 'ok'], ['Aguardando retirada (chegaram antes)', r.aguardando, () => 'aberta']].forEach(([t, itens, cor]) => {
-      const h = document.createElement('h2'); h.textContent = `${t} (${itens.length})`; box.append(h);
-      if (!itens.length) { const p = document.createElement('p'); p.className = 'mudo'; p.textContent = 'Nenhuma.'; box.append(p); }
-      itens.forEach(it => box.append(cartao(it, cor(it))));
-    });
-    for (const [id, url] of [['lPasta', l.pasta], ['lLog', l.log]]) { $(id).hidden = !(url && LINK_OK.test(url)); if (!$(id).hidden) $(id).href = url; }
+    S.dados = { data, r }; desenharVer();
   } catch (e) { box.textContent = ''; aviso(e.message, true); }
+}
+function desenharVer() {
+  const { r } = S.dados, box = $('verLista'); box.innerHTML = '';
+  const cont = { todas: r.chegaram.length + r.retiradas.length + r.aguardando.length, aguardando: r.abertas, retiradas: r.retiradas.length };
+  document.querySelectorAll('.chip').forEach(c => {
+    c.setAttribute('aria-pressed', String(c.dataset.f === S.filtro));
+    c.textContent = `${{ todas: 'Todas', aguardando: 'Aguardando', retiradas: 'Retiradas' }[c.dataset.f]} ${cont[c.dataset.f]}`;
+  });
+  $('datas').hidden = S.filtro === 'aguardando';
+  const blocos = { todas: [['Chegaram neste dia', r.chegaram, it => it.saida ? 'ok' : 'aberta'], ['Retiradas neste dia', r.retiradas, () => 'ok'], ['Aguardando retirada (chegaram antes)', r.aguardando, () => 'aberta']],
+    retiradas: [['Retiradas neste dia', r.retiradas, () => 'ok']],
+    aguardando: [['Aguardando retirada (as mais antigas primeiro)', r.todasAbertas || [], () => 'aberta']] }[S.filtro];
+  blocos.forEach(([t, itens, cor]) => {
+    const h = document.createElement('h2'); h.textContent = `${t} (${itens.length})`; box.append(h);
+    if (!itens.length) { const p = document.createElement('p'); p.className = 'mudo'; p.textContent = 'Nenhuma.'; box.append(p); }
+    itens.forEach(it => box.append(cartao(it, cor(it))));
+  });
+  for (const [id, url] of [['lPasta', r.pasta], ['lLog', r.log]]) { $(id).hidden = S.filtro === 'aguardando' || !(url && LINK_OK.test(url)); if (!$(id).hidden) $(id).href = url; }
+}
+async function atualizaResumo() {
+  try { const r = await api('resumo'); $('aviso7').hidden = !r.maisDe7; $('aviso7').textContent = `⚠ ${r.maisDe7} aguardando há mais de 7 dias`; } catch { /* sem aviso */ }
 }
 
 // ---------- configurações ----------
@@ -211,5 +266,5 @@ $('cSalvar').onclick = () => acao($('cSalvar'), async () => {
 // ---------- início ----------
 if (LS.pin && LS.api) { // abre já na tela inicial; confere o PIN em segundo plano
   if (LS.quem) ir('inicio');
-  api('config').then(c => { S.cfg = c; if (!LS.quem) mostrarQuem(); }).catch(() => { if (!LS.quem) telaPin(); }); // PIN errado já leva à tela de PIN dentro de api()
+  api('config').then(c => { S.cfg = c; if (!LS.quem) mostrarQuem(); atualizaResumo(); }).catch(() => { if (!LS.quem) telaPin(); }); // PIN errado já leva à tela de PIN dentro de api()
 } else telaPin();

@@ -12,7 +12,7 @@ function doPost(e) {
     lock.waitLock(30000); // lock antes do PIN: contador de falhas atômico
     var erroPin = checarPin(req.pin);
     if (erroPin) return resp({ ok: false, erro: erroPin });
-    var acoes = { config: config, ocr: ocr, salvarEntrada: salvarEntrada, pendentes: pendentes, saida: saida, consulta: consulta, dia: dia, salvarConfig: salvarConfig };
+    var acoes = { config: config, ocr: ocr, salvarEntrada: salvarEntrada, pendentes: pendentes, saida: saida, consulta: consulta, dia: dia, salvarConfig: salvarConfig, ping: function () { return {}; }, resumo: resumo };
     if (!acoes[req.acao]) return resp({ ok: false, erro: 'Ação desconhecida' });
     var r = Object.assign({ ok: true }, acoes[req.acao](req)); r.servidorMs = Date.now() - t0; return resp(r);
   } catch (err) {
@@ -83,26 +83,28 @@ function config() {
 
 function ocr(req) {
   var T = {}, m = Date.now(), lap = function (k) { var n = Date.now(); T[k] = n - m; m = n; };
-  var t = agora(), dia = pastaDia(t, true), ent = sub(dia, 'Entradas', true); lap('pastas');
-  var blob = Utilities.newBlob(Utilities.base64Decode(req.imagem), 'image/jpeg', 'TEMP_' + Date.now() + '.jpg'); lap('decodifica');
-  var foto = ent.createFile(blob), texto = '', aviso = ''; lap('salvaJpg');
+  var blob = Utilities.newBlob(Utilities.base64Decode(req.imagem), 'image/jpeg', 'ocr.jpg'); lap('decodifica');
+  var texto = '', aviso = '';
   try {
     var doc = Drive.Files.create({ name: 'ocr-temp', mimeType: 'application/vnd.google-apps.document' }, blob, { ocrLanguage: 'pt' }); lap('ocrDrive');
-    try { texto = DocumentApp.openById(doc.id).getBody().getText(); lap('leDoc'); } finally { DriveApp.getFileById(doc.id).setTrashed(true); lap('lixeira'); }
+    try { texto = DocumentApp.openById(doc.id).getBody().getText(); lap('leDoc'); } finally { Drive.Files.update({ trashed: true }, doc.id); lap('lixeira'); }
   } catch (err) { aviso = 'OCR falhou: ' + err.message; }
-  var campos = parseEtiqueta(texto); lap('extrai');
-  var cfg = config(); lap('config');
-  return { fotoId: foto.getId(), campos: campos, aviso: aviso, cepConfere: !campos.cep || !cfg.cep || cepIgual(campos.cep, cfg.cep), tempos: T };
+  return { campos: parseEtiqueta(texto), aviso: aviso, tempos: T };
 }
 
+// Grava foto oficial + linha + log. 'uid' vem do app: reenvio da mesma entrada não duplica.
 function salvarEntrada(req) {
-  var t = agora(), r = req.registro, dia = pastaDia(t, true);
-  var nome = nomeArquivo(r, t.iso, t.hhmm, 'jpg');
-  var foto = DriveApp.getFileById(req.fotoId), pais = foto.getParents();
-  if (!/^TEMP_/.test(foto.getName()) || !pais.hasNext() || pais.next().getName() !== 'Entradas') throw new Error('Foto inválida.');
-  foto.setName(nome);
-  planilha().getSheetByName('Registros').appendRow([Utilities.getUuid().slice(0, 8), t.iso + ' ' + t.hhmm,
-    r.bloco, r.apto, r.nome, r.codigo, r.cep, req.recebidoPor, req.fotoId, nome, 'Pendente', '', '', '', '']);
+  var t = agora(), r = req.registro, s = planilha().getSheetByName('Registros');
+  var uid = /^[a-f0-9]{8}$/.test(req.uid || '') ? req.uid : Utilities.getUuid().slice(0, 8);
+  var ids = s.getLastRow() > 1 ? s.getRange(2, 1, s.getLastRow() - 1, 1).getValues() : [];
+  for (var i = 0; i < ids.length; i++) {
+    if (String(ids[i][0]) !== uid) continue;
+    var row = s.getRange(i + 2, 1, 1, COLS.length).getValues()[0];
+    return { chegou: dmDeIso(txt(row[C.Entrada])), arquivo: row[C['Foto (nome)']] };
+  }
+  var dia = pastaDia(t, true), nome = nomeArquivo(r, t.iso, t.hhmm, 'jpg');
+  var foto = sub(dia, 'Entradas', true).createFile(Utilities.newBlob(Utilities.base64Decode(req.imagem), 'image/jpeg', nome));
+  s.appendRow([uid, t.iso + ' ' + t.hhmm, r.bloco, r.apto, r.nome, r.codigo, r.cep, req.recebidoPor, foto.getId(), nome, 'Pendente', '', '', '', '']);
   logar(dia, t, 'entrada', t.hhmm + ' · Bloco ' + r.bloco + ', Apto ' + r.apto + ' · ' + r.nome + ' · ' + r.codigo +
     ' · recebida por ' + req.recebidoPor);
   return { chegou: t.dm + ' ' + t.hhmm, arquivo: nome };
@@ -152,12 +154,19 @@ function consulta(req) {
 function dia(req) {
   var D = req.data;
   if (!/^\d{4}-\d\d-\d\d$/.test(D)) throw new Error('Data inválida.');
-  var hoje = agora().iso, out = { chegaram: [], retiradas: [], aguardando: [] };
+  var hoje = agora().iso, out = { chegaram: [], retiradas: [], aguardando: [], abertas: 0 }, todas = [];
   planilha().getSheetByName('Registros').getDataRange().getValues().slice(1).forEach(function (r) {
     if (!r[C.ID]) return;
     var ent = txt(r[C.Entrada]), sai = r[C['Saída']] ? txt(r[C['Saída']]) : '';
     var it = { bloco: r[C.Bloco], apto: r[C.Apto], nome: r[C.Destinatário], codigo: r[C.Código],
       entrada: dmDeIso(ent), saida: sai ? dmDeIso(sai) : '', retirou: r[C.Retirou], entreguePor: r[C['Entregue por']], recebidoPor: r[C['Recebido por']], _e: ent };
+    if (!sai) {
+      out.abertas++;
+      if (req.todasAbertas) {
+        var n = diasEntre(ent, hoje);
+        todas.push(Object.assign({}, it, { situacao: 'Chegou ' + it.entrada + ' · ' + (n <= 0 ? 'chegou hoje' : ha(n)) }));
+      }
+    }
     if (ent.slice(0, 10) === D) {
       it.situacao = sai ? 'Retirada em ' + it.saida + ' (' + depois(diasEntre(ent, sai)) + ')' : 'Ainda não retirada · ' + ha(diasEntre(ent, hoje));
       out.chegaram.push(it);
@@ -170,7 +179,9 @@ function dia(req) {
       out.aguardando.push(it);
     }
   });
-  Object.keys(out).forEach(function (k) { out[k].sort(function (a, b) { return a._e < b._e ? -1 : 1; }); });
+  if (req.todasAbertas) out.todasAbertas = todas;
+  var l = consulta({ data: D }); out.pasta = l.pasta; out.log = l.log;
+  ['chegaram', 'retiradas', 'aguardando', 'todasAbertas'].forEach(function (k) { if (out[k]) out[k].sort(function (a, b) { return a._e < b._e ? -1 : 1; }); });
   return out;
 }
 
@@ -182,4 +193,13 @@ function salvarConfig(req) {
   s.getRange(4, 1, nomes.length, 1).setValues(nomes.map(function (n) { return [n]; }));
   s.getRange('B1').setNumberFormat('@').setValue(String(req.cep || '').trim().slice(0, 20));
   return config();
+}
+
+function resumo() {
+  var hoje = agora().iso, n = 0, velhas = 0;
+  planilha().getSheetByName('Registros').getDataRange().getValues().slice(1).forEach(function (r) {
+    if (!r[C.ID] || r[C['Saída']]) return;
+    n++; if (diasEntre(txt(r[C.Entrada]), hoje) > 7) velhas++;
+  });
+  return { aguardando: n, maisDe7: velhas };
 }

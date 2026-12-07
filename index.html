@@ -32,6 +32,7 @@
   <section id="inicio" hidden>
     <button class="grande entrada" id="bEntrada">Entrada<small>chegou encomenda</small></button>
     <button class="grande saida" id="bSaida">Saída<small>morador retirou</small></button>
+    <button class="alerta" id="aviso7" hidden></button>
     <button class="link" id="bVer">Ver encomendas</button>
     <button class="link" id="bConfig">Configurações</button>
   </section>
@@ -50,7 +51,7 @@
   </section>
 
   <section id="feito" hidden>
-    <h1>Entrada salva ✓</h1>
+    <h1 id="feitoTitulo">Salvando…</h1>
     <p id="feitoInfo" class="mudo"></p>
     <button class="grande" id="zap">Compartilhar no WhatsApp</button>
     <button class="grande entrada" id="proxima">Próxima</button>
@@ -74,7 +75,12 @@
 
   <section id="ver" hidden>
     <h1>Encomendas</h1>
-    <div class="datas">
+    <div class="chips" role="group" aria-label="Filtro">
+      <button class="chip" data-f="todas" aria-pressed="true">Todas</button>
+      <button class="chip" data-f="aguardando" aria-pressed="false">Aguardando</button>
+      <button class="chip" data-f="retiradas" aria-pressed="false">Retiradas</button>
+    </div>
+    <div class="datas" id="datas">
       <button class="opt" id="diaAnt" aria-label="Dia anterior">‹</button>
       <input id="dia" type="date" aria-label="Dia">
       <button class="opt" id="diaPro" aria-label="Próximo dia">›</button>
@@ -93,6 +99,7 @@
     <button class="grande" id="cSalvar">Salvar</button>
   </section>
 </main>
+<div id="fila" role="alert" hidden><span></span><button class="link" id="refila">Tentar de novo</button></div>
 <div id="msg" role="status" hidden></div>
 <input id="cam" type="file" accept="image/*" capture="environment" hidden>
 <script src="app.js"></script>
