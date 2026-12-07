@@ -77,4 +77,17 @@ function diasEntre(a, b) {
 }
 function depois(n) { return n <= 0 ? 'no mesmo dia' : n === 1 ? '1 dia depois' : n + ' dias depois'; }
 function ha(n) { return n <= 0 ? 'chegou no dia' : n === 1 ? 'há 1 dia' : 'há ' + n + ' dias'; }
-if (typeof module !== 'undefined') module.exports = { parseEtiqueta, cepIgual, nomeArquivo, cabecalhoDia, adicionarLinhaLog, diasEntre, depois, ha };
+// ---- backup ----
+function isoMais(iso, n) { var p = iso.split('-'); return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + n)).toISOString().slice(0, 10); }
+function ddmm(iso) { return iso.slice(8, 10) + '/' + iso.slice(5, 7); }
+function periodoSemana(hoje) { return { de: isoMais(hoje, -7), ate: isoMais(hoje, -1) }; } // segunda 7h: segunda a domingo anteriores
+function periodoMes(hoje) { var ate = isoMais(hoje.slice(0, 8) + '01', -1); return { de: ate.slice(0, 8) + '01', ate: ate }; } // dia 1º: mês anterior inteiro
+function paraCsv(linhas) {
+  return '\uFEFF' + linhas.map(function (l) { return l.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(','); }).join('\r\n');
+}
+function corpoBackup(de, ate, ent, sai, ab) {
+  return 'Olá!\n\nEste é o backup automático das encomendas do condomínio, de ' + ddmm(de) + ' a ' + ddmm(ate) + '.\n\n' +
+    '• Entradas no período: ' + ent + '\n• Saídas no período: ' + sai + '\n• Aguardando retirada agora: ' + ab + '\n\n' +
+    'Em anexo: o log do período (texto) e a planilha completa (CSV, abre no Excel ou no Google Planilhas).';
+}
+if (typeof module !== 'undefined') module.exports = { parseEtiqueta, cepIgual, nomeArquivo, cabecalhoDia, adicionarLinhaLog, diasEntre, depois, ha, isoMais, ddmm, periodoSemana, periodoMes, paraCsv, corpoBackup };

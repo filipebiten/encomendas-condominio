@@ -5,7 +5,6 @@ const S = { cfg: null, fotoP: null, rodada: 0, job: null, dados: null, filtro: '
 let pilha = [];
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
-const API_OK = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/;
 const LINK_OK = /^https:\/\/(drive|docs)\.google\.com\//;
 
 function aviso(t, erro) {
@@ -23,10 +22,13 @@ function ir(tela, voltavel = true) {
 async function api(acao, dados = {}) {
   let r;
   try {
-    r = await fetch(LS.api, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ pin: LS.pin, acao, ...dados }) });
+    r = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ pin: LS.pin, acao, ...dados }) });
     r = await r.json();
   } catch { throw new Error('Sem conexão com o sistema. Tente de novo.'); }
-  if (!r.ok) { if (/PIN/.test(r.erro)) { delete LS.pin; ir('pin'); } throw new Error(r.erro); }
+  if (!r.ok) {
+    if (/PIN incorreto/.test(r.erro) && !S.logando) { delete LS.pin; telaPin('O PIN mudou. Digite o novo PIN.'); throw new Error('O PIN mudou. Digite o novo PIN.'); }
+    throw new Error(r.erro);
+  }
   return r;
 }
 async function acao(btn, fn) { // trava o botão durante a chamada
@@ -35,14 +37,16 @@ async function acao(btn, fn) { // trava o botão durante a chamada
 }
 
 // ---------- PIN e turno ----------
-function telaPin() {
-  $('apiBox').hidden = !!LS.api; ir('pin');
-}
-$('pinOk').onclick = () => acao($('pinOk'), async () => {
-  if (!LS.api) { const u = $('api').value.trim(); if (!API_OK.test(u)) throw new Error('Endereço inválido.'); LS.api = u; }
-  LS.pin = $('pinIn').value.trim(); $('pinIn').value = '';
-  S.cfg = await api('config'); mostrarQuem();
-});
+function telaPin(msg) { $('pinMsg').hidden = !msg; $('pinMsg').textContent = msg || ''; ir('pin'); }
+$('pinOk').onclick = async () => {
+  const pin = $('pinIn').value.trim(); if (!pin) return telaPin('Digite o PIN.');
+  $('pinOk').disabled = true; LS.pin = pin; S.logando = true;
+  try {
+    S.cfg = await api('config'); $('pinIn').value = ''; $('pinMsg').hidden = true;
+    if (LS.quem && S.cfg.nomes.includes(LS.quem)) { ir('inicio'); atualizaResumo(); } else mostrarQuem();
+  } catch (e) { delete LS.pin; telaPin(e.message); }
+  finally { S.logando = false; $('pinOk').disabled = false; }
+};
 function mostrarQuem() {
   $('quemLista').innerHTML = '';
   S.cfg.nomes.forEach(n => {
@@ -236,14 +240,17 @@ function desenharVer() {
   for (const [id, url] of [['lPasta', r.pasta], ['lLog', r.log]]) { $(id).hidden = S.filtro === 'aguardando' || !(url && LINK_OK.test(url)); if (!$(id).hidden) $(id).href = url; }
 }
 async function atualizaResumo() {
-  try { const r = await api('resumo'); $('aviso7').hidden = !r.maisDe7; $('aviso7').textContent = `⚠ ${r.maisDe7} aguardando há mais de 7 dias`; } catch { /* sem aviso */ }
+  try {
+    const r = await api('resumo'); $('aviso7').hidden = !r.maisDe7; $('aviso7').textContent = `⚠ ${r.maisDe7} aguardando há mais de 7 dias`;
+    $('avisoBackup').hidden = !r.backupErro; if (r.backupErro) $('avisoBackup').textContent = `⚠ O backup por e-mail falhou em ${r.backupErro.quando}: ${r.backupErro.msg} Toque para abrir Configurações.`;
+  } catch { /* sem aviso */ }
 }
 
 // ---------- configurações ----------
 let nomesEdit = [];
 async function abrirConfig() {
   if (!S.cfg) try { S.cfg = await api('config'); } catch (e) { return aviso(e.message, true); }
-  nomesEdit = [...S.cfg.nomes]; $('cCep').value = S.cfg.cep || ''; $('cNovo').value = ''; desenharNomes(); ir('config');
+  nomesEdit = [...S.cfg.nomes]; $('cCep').value = S.cfg.cep || ''; $('cEmail').value = S.cfg.emailBackup || ''; $('cNovo').value = ''; desenharNomes(); ir('config');
 }
 function desenharNomes() {
   const box = $('cNomes'); box.innerHTML = '';
@@ -256,15 +263,23 @@ function desenharNomes() {
 }
 $('bConfig').onclick = abrirConfig;
 $('cAdd').onclick = () => { const n = $('cNovo').value.trim(); if (!n) return; nomesEdit.push(n); $('cNovo').value = ''; desenharNomes(); };
+async function salvarCfg() {
+  const n = $('cNovo').value.trim(); if (n) { nomesEdit.push(n); $('cNovo').value = ''; desenharNomes(); }
+  S.cfg = await api('salvarConfig', { cep: $('cCep').value.trim(), emailBackup: $('cEmail').value.trim(), nomes: nomesEdit });
+}
 $('cSalvar').onclick = () => acao($('cSalvar'), async () => {
-  const n = $('cNovo').value.trim(); if (n) { nomesEdit.push(n); $('cNovo').value = ''; }
-  S.cfg = await api('salvarConfig', { cep: $('cCep').value.trim(), nomes: nomesEdit });
-  aviso('Configurações salvas');
+  await salvarCfg(); aviso('Configurações salvas');
   if (S.cfg.nomes.includes(LS.quem)) ir('inicio'); else { delete LS.quem; mostrarQuem(); }
 });
+$('bkAgora').onclick = () => acao($('bkAgora'), async () => {
+  await salvarCfg(); aviso('Enviando backup…');
+  const r = await api('backupAgora'); aviso(`Backup enviado para ${r.para}`); atualizaResumo();
+});
+$('avisoBackup').onclick = abrirConfig;
 
 // ---------- início ----------
-if (LS.pin && LS.api) { // abre já na tela inicial; confere o PIN em segundo plano
+delete LS.api; // versões antigas guardavam o endereço no aparelho; agora vem de config.js (PIN guardado é mantido)
+if (LS.pin) { // abre já na tela inicial; confere o PIN em segundo plano
   if (LS.quem) ir('inicio');
-  api('config').then(c => { S.cfg = c; if (!LS.quem) mostrarQuem(); atualizaResumo(); }).catch(() => { if (!LS.quem) telaPin(); }); // PIN errado já leva à tela de PIN dentro de api()
+  api('config').then(c => { S.cfg = c; if (!LS.quem) mostrarQuem(); atualizaResumo(); }).catch(() => { if (!LS.quem && LS.pin) telaPin(); });
 } else telaPin();

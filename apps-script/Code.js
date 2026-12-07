@@ -12,7 +12,7 @@ function doPost(e) {
     lock.waitLock(30000); // lock antes do PIN: contador de falhas atômico
     var erroPin = checarPin(req.pin);
     if (erroPin) return resp({ ok: false, erro: erroPin });
-    var acoes = { config: config, ocr: ocr, salvarEntrada: salvarEntrada, pendentes: pendentes, saida: saida, consulta: consulta, dia: dia, salvarConfig: salvarConfig, ping: function () { return {}; }, resumo: resumo };
+    var acoes = { config: config, ocr: ocr, salvarEntrada: salvarEntrada, pendentes: pendentes, saida: saida, consulta: consulta, dia: dia, salvarConfig: salvarConfig, ping: function () { return {}; }, resumo: resumo, backupAgora: backupAgora };
     if (!acoes[req.acao]) return resp({ ok: false, erro: 'Ação desconhecida' });
     var r = Object.assign({ ok: true }, acoes[req.acao](req)); r.servidorMs = Date.now() - t0; return resp(r);
   } catch (err) {
@@ -56,7 +56,7 @@ function planilha() {
   reg.setFrozenRows(1);
   reg.getRange(1, 1, reg.getMaxRows(), COLS.length).setNumberFormat('@'); // texto puro: nada vira fórmula
   var cfg = ss.insertSheet('Config');
-  cfg.getRange('A1:B1').setValues([['CEP do condomínio', '']]);
+  cfg.getRange('A1:B2').setValues([['CEP do condomínio', ''], ['E-mail de backup', '']]);
   cfg.getRange('A3').setValue('Quem recebe');
   cfg.getRange('A4').setValue('Nome 1 (edite na aba Config)');
   cfg.getRange('A1').setFontWeight('bold'); cfg.getRange('A3').setFontWeight('bold');
@@ -78,7 +78,7 @@ function config() {
   var s = planilha().getSheetByName('Config');
   var nomes = s.getRange(4, 1, Math.max(s.getLastRow() - 3, 1), 1).getValues()
     .map(function (r) { return String(r[0]).trim(); }).filter(Boolean);
-  return { cep: String(s.getRange('B1').getValue() || ''), nomes: nomes };
+  return { cep: String(s.getRange('B1').getValue() || ''), emailBackup: String(s.getRange('B2').getValue() || ''), nomes: nomes };
 }
 
 function ocr(req) {
@@ -164,7 +164,7 @@ function dia(req) {
       out.abertas++;
       if (req.todasAbertas) {
         var n = diasEntre(ent, hoje);
-        todas.push(Object.assign({}, it, { situacao: 'Chegou ' + it.entrada + ' · ' + (n <= 0 ? 'chegou hoje' : ha(n)) }));
+        todas.push(Object.assign({}, it, { situacao: 'Chegou ' + it.entrada + ' · ' + (n <= 0 ? 'hoje' : ha(n)) }));
       }
     }
     if (ent.slice(0, 10) === D) {
@@ -192,6 +192,11 @@ function salvarConfig(req) {
   s.getRange('A4:A200').setNumberFormat('@').clearContent();
   s.getRange(4, 1, nomes.length, 1).setValues(nomes.map(function (n) { return [n]; }));
   s.getRange('B1').setNumberFormat('@').setValue(String(req.cep || '').trim().slice(0, 20));
+  var email = String(req.emailBackup || '').trim().toLowerCase().slice(0, 120), dono = '';
+  try { dono = String(Session.getEffectiveUser().getEmail()).toLowerCase(); } catch (e) { /* sem permissão de e-mail: segue */ }
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('E-mail de backup inválido.');
+  if (email && email === dono) throw new Error('Use um e-mail diferente da conta Google do condomínio.');
+  s.getRange('A2').setValue('E-mail de backup'); s.getRange('B2').setNumberFormat('@').setValue(email);
   return config();
 }
 
@@ -201,5 +206,57 @@ function resumo() {
     if (!r[C.ID] || r[C['Saída']]) return;
     n++; if (diasEntre(txt(r[C.Entrada]), hoje) > 7) velhas++;
   });
-  return { aguardando: n, maisDe7: velhas };
+  var be = PROPS.getProperty('BACKUP_ERRO');
+  return { aguardando: n, maisDe7: velhas, backupErro: be ? JSON.parse(be) : null };
+}
+
+// ---------- backup por e-mail ----------
+function montarBackup(de, ate) {
+  var raiz = pastaRaiz(), partes = [];
+  for (var iso = de; iso <= ate; iso = isoMais(iso, 1)) {
+    var d = sub(raiz, iso, false), it = d && d.getFilesByName('log.txt');
+    if (it && it.hasNext()) partes.push(it.next().getBlob().getDataAsString('UTF-8').replace(/\s+$/, ''));
+  }
+  var v = planilha().getSheetByName('Registros').getDataRange().getValues(), ent = 0, sai = 0, ab = 0;
+  v.slice(1).forEach(function (r) {
+    if (!r[C.ID]) return;
+    var e = txt(r[C.Entrada]).slice(0, 10), s = r[C['Saída']] ? txt(r[C['Saída']]).slice(0, 10) : '';
+    if (e >= de && e <= ate) ent++;
+    if (s && s >= de && s <= ate) sai++;
+    if (!s) ab++;
+  });
+  var tabela = v.map(function (r) { return r.map(function (c) { return c instanceof Date ? txt(c) : c; }); });
+  return { log: partes.join('\n\n'), csv: paraCsv(tabela), ent: ent, sai: sai, ab: ab };
+}
+
+function enviarBackup(rotulo, de, ate) {
+  var para = config().emailBackup;
+  if (!para) throw new Error('E-mail de backup não configurado. Preencha em Configurações.');
+  var b = montarBackup(de, ate);
+  MailApp.sendEmail({
+    to: para,
+    subject: 'Backup encomendas — ' + rotulo + ' ' + ddmm(de) + ' a ' + ddmm(ate),
+    body: corpoBackup(de, ate, b.ent, b.sai, b.ab),
+    attachments: [Utilities.newBlob(b.log || 'Sem registros no período.', 'text/plain', 'log-' + de + '_a_' + ate + '.txt'),
+      Utilities.newBlob(b.csv, 'text/csv', 'planilha-encomendas-' + ate + '.csv')]
+  });
+  return para;
+}
+
+// roda sozinho (gatilho) ou pelo botão: falha deixa aviso na tela inicial até o próximo envio dar certo
+function backupSeguro(rotulo, de, ate) {
+  try { var para = enviarBackup(rotulo, de, ate); PROPS.deleteProperty('BACKUP_ERRO'); return para; }
+  catch (e) { PROPS.setProperty('BACKUP_ERRO', JSON.stringify({ quando: agora().dm, msg: String(e.message).slice(0, 200) })); throw e; }
+}
+function backupSemanal() { var p = periodoSemana(agora().iso); try { backupSeguro('semana', p.de, p.ate); } catch (e) { /* já registrado */ } }
+function backupMensal() { var p = periodoMes(agora().iso); try { backupSeguro('mês', p.de, p.ate); } catch (e) { /* já registrado */ } }
+function backupAgora() { var h = agora().iso; return { para: backupSeguro('semana', isoMais(h, -6), h) }; }
+
+// rodar UMA vez no editor (pede autorização): segunda 7h e dia 1º 7h
+function instalarGatilhos() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (['backupSemanal', 'backupMensal'].indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('backupSemanal').timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(7).create();
+  ScriptApp.newTrigger('backupMensal').timeBased().onMonthDay(1).atHour(7).create();
 }
